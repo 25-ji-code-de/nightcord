@@ -360,6 +360,8 @@ test('managed rooms: create, join, send, replies, invitations, removal, mobile a
   await alice.getByRole('dialog').getByText('成员操作暂未完成', { exact: true }).waitFor();
   assert.equal(await alice.locator('.room-member[data-account-id="sekai:bob"]').count(), 1);
   await alice.keyboard.press('Escape');
+  // The queued close handler removes the dialog and restores focus together.
+  await alice.locator('.room-confirm').waitFor({ state: 'detached' });
   assert.equal(await alice.locator('#rooms-title').textContent(), '成员管理');
   assert.equal(await alice.locator('.room-member[data-account-id="sekai:bob"] summary').evaluate(node => document.activeElement === node), true);
   await alice.locator('.room-member[data-account-id="sekai:bob"] summary').click();

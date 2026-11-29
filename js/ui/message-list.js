@@ -122,6 +122,7 @@ class MessageListView {
       this.ui.messageFolds?.capture();
       this.ui.messageFolds?.restore(build.fragment);
       this.ui.elements.chatlog.replaceChildren(this.groupMessages(build.fragment), ...streams);
+      this.ui.publicHistory?.mount();
       this.ui.messageFolds?.apply();
       this.ui.messageBuild = null;
       if (this.shouldAutoScrollToBottom()) this.ui.elements.chatlog.scrollTop = this.ui.elements.chatlog.scrollHeight;
@@ -145,6 +146,7 @@ class MessageListView {
 
     if (rebuild) {
       chatlog.replaceChildren(this.groupMessages(fragment));
+      this.ui.publicHistory?.mount();
     } else {
       // 保留已有消息节点及其状态，新消息仍排在流式回复之前。
       const stream = chatlog.querySelector('.streaming');

@@ -61,22 +61,48 @@ test('Pass readers page without jumping, catch up after disconnect and reload, a
   }
   const settled = () => page.waitForFunction(() => !ui.messageBuild && !ui.messageRenderPending && ui.messageRenderFrame === null);
   const count = size => page.waitForFunction(size => ui.messages.filter(m => m.user !== '系统').length === size, size);
+  const historyInView = () => page.locator('.public-chat-history').evaluate(node => {
+    const bounds = node.getBoundingClientRect(), log = document.querySelector('#messages').getBoundingClientRect();
+    return bounds.height > 0 && bounds.bottom > log.top && bounds.top < log.bottom;
+  });
   await load(); await count(100);
   assert.equal(await page.evaluate(() => manager.historyCursor), start + 350);
+  assert.equal(await page.locator('#messages > .public-chat-history').count(), 1, 'history controls belong to the scrolling message list');
+  assert.equal(await historyInView(), false, 'reading the latest messages does not show the history control');
+  const logBounds = await page.locator('#messages').boundingBox();
   await page.locator('#messages').evaluate(log => { log.dispatchEvent(new Event('wheel')); log.scrollTop = 500; });
   await page.waitForFunction(() => !ui.isAtBottom);
+  assert.equal(await historyInView(), false, 'history controls also stay out of the way midway through messages');
+  await page.evaluate(() => {
+    const request = manager.requestHistory.bind(manager);
+    manager.requestHistory = async cursor => {
+      manager.requestHistory = request;
+      await new Promise(resolve => { window.releaseHistory = resolve; });
+      return request(cursor);
+    };
+  });
+  await page.locator('#messages').evaluate(log => { log.scrollTop = 0; });
+  await page.waitForFunction(() => typeof releaseHistory === 'function');
+  assert.equal(await historyInView(), true, 'scrolling to the start reveals the loading control');
+  assert.equal(await page.getByRole('button', { name: '正在加载…', exact: true }).isDisabled(), true);
+  assert.deepEqual(await page.locator('#messages').boundingBox(), logBounds, 'the history control never resizes the chat viewport');
   const anchor = await page.evaluate(() => {
     ui.publicHistory.capture(); const position = ui.publicHistory.restore; ui.publicHistory.restore = null; return position;
   });
   assert.ok(anchor);
-  await page.getByRole('button', { name: '加载更早消息', exact: true }).click();
+  await page.evaluate(() => releaseHistory());
   await count(200); await settled();
   await page.waitForTimeout(150);
   const offset = await page.evaluate(timestamp => ui.messageIndex.get(timestamp).getBoundingClientRect().top - ui.elements.chatlog.getBoundingClientRect().top, anchor.timestamp);
   assert.ok(Math.abs(offset - anchor.offset) < 3, `reading anchor moved from ${anchor.offset} to ${offset}`);
+  assert.equal(await historyInView(), false, 'older messages move the control above the preserved reading position');
   await page.locator('#messages').evaluate(log => { log.scrollTop = 0; });
   await count(300); await settled();
-  await page.getByRole('button', { name: '加载更早消息', exact: true }).click(); await count(350); await settled();
+  await page.evaluate(() => manager.publishHistory({ error: '历史消息加载失败，请重试。' }));
+  assert.equal(await historyInView(), false, 'a retry does not become a fixed toolbar');
+  await page.locator('#messages').evaluate(log => { log.scrollTop = 0; });
+  assert.equal(await historyInView(), true);
+  await page.getByRole('button', { name: '重试加载', exact: true }).press('Enter'); await count(350); await settled();
   assert.equal(await page.locator('.public-chat-history').isVisible(), false);
   await page.evaluate(() => {
     manager.wsManager.pauseAutoReconnect(); manager.wsManager.disconnect(); manager.handleConnectionClose();
@@ -98,7 +124,10 @@ test('Pass readers page without jumping, catch up after disconnect and reload, a
   await page.evaluate(() => manager.leave());
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Storage blocked', 'SecurityError'); } }));
   await load(); await count(100);
-  await page.getByRole('button', { name: '加载更早消息', exact: true }).click(); await count(200); await settled();
+  assert.equal(await historyInView(), false, 'the mobile view starts with its history control offscreen');
+  await page.locator('#messages').evaluate(log => { log.dispatchEvent(new Event('wheel')); log.scrollTop = 0; });
+  await count(200); await settled();
+  assert.equal(await historyInView(), false, 'mobile paging also preserves the reading position below the control');
   assert.equal(await page.evaluate(() => manager.historyCursor), start + 801, 'blocked storage keeps the forward cursor in memory');
   if (process.env.NIGHTCORD_SCREENSHOT_DIR) {
     await mkdir(process.env.NIGHTCORD_SCREENSHOT_DIR, { recursive: true });

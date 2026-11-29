@@ -8,7 +8,7 @@ class PublicChatHistory {
     this.button.className = 'chat-header-action'; this.button.setAttribute('aria-controls', ui.elements.chatlog.id);
     this.status = document.createElement('span'); this.status.setAttribute('role', 'status');
     this.element.append(this.button, this.status);
-    (ui.readingPosition?.anchor || ui.elements.chatlog).before(this.element);
+    this.mount();
     this.button.addEventListener('click', () => ui.eventBus.emit(this.state.error ? 'room:history-retry' : 'room:history-load'));
     ui.elements.chatlog.addEventListener('scroll', () => {
       const log = ui.elements.chatlog;
@@ -27,6 +27,10 @@ class PublicChatHistory {
     for (const event of ['room:changed', 'session:unavailable', 'room:left']) ui.eventBus.on(event, () => {
       this.state = {}; this.restore = null; this.armed = false; this.render();
     });
+  }
+  mount() {
+    const log = this.ui.elements.chatlog;
+    if (this.element.parentNode !== log) log.prepend(this.element);
   }
   canLoad() { return !this.ui.managedChat && this.state.available && this.state.moreBefore && !this.state.loading && !this.state.syncing && !this.state.error; }
   render() {

@@ -12,6 +12,12 @@ class AIConversation {
       this.pending.clear();
     });
     eventBus.on('message:received', data => this.receive(data));
+    eventBus.on('room:history-page', ({ roomname, messages, before }) => {
+      if (roomname !== getRoom()) return;
+      for (const message of messages) this.receive(message, { historical: true, confirm: !before });
+      this.messages.sort((a, b) => a.timestamp - b.timestamp);
+      this.messages = this.messages.slice(-2000);
+    });
     eventBus.on('nako:clear', () => {
       this.clearTimestamp = Date.now();
       this.saveNakoClearTimestamp(this.clearTimestamp);
@@ -29,12 +35,12 @@ class AIConversation {
     });
   }
 
-  receive(data) {
+  receive(data, { historical = false, confirm = true } = {}) {
     if (data.name === '系统') return;
     const exists = this.messages.some(m => m.timestamp === data.timestamp && m.user === data.name
       && m.profile?.id === data.user?.id && m.sender?.id === data.sender?.id);
     if (exists) return;
-    if (data.isNako && data.sender?.id) {
+    if (confirm && data.isNako && data.sender?.id) {
       for (const [id, pending] of this.pending) {
         if (pending.room !== this.getRoom() || !this.messages.includes(pending.message)) {
           this.pending.delete(id);
@@ -47,7 +53,7 @@ class AIConversation {
       }
     }
     this.messages.push({ user: data.name, text: data.message, timestamp: data.timestamp, profile: data.user, sender: data.sender });
-    this.messages = this.messages.slice(-2000);
+    if (!historical) this.messages = this.messages.slice(-2000);
   }
 
   getRecentHistory(limit = 10) {

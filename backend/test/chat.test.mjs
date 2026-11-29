@@ -139,6 +139,72 @@ test('chat protocol, private-room isolation, replay, validation, IP limiting, an
   }
 });
 
+test('Pass history pages cover reconnect gaps while guests keep the latest 100, with bounded authorized reads', { skip: !!process.env.CHAT_BASE_URL, timeout: 30_000 }, async () => {
+  await runtime.dispose();
+  const script = (await readFile('dist/chat.js', 'utf8')).replace(/var ChatRoom = class extends \w+ \{/, match => match + `
+    expireHistoryForTest() {
+      for (const ws of this.ctx.getWebSockets()) {
+        const session = ws.deserializeAttachment(); ws.serializeAttachment({ ...session, authExpiresAt: 0 });
+      }
+    }
+  `);
+  runtime = createRuntime(state, { script, inspectDurableObjects: true });
+  base = String(await runtime.ready).replace(/\/$/, '');
+  const room = 'history-pages', seed = await connect(room, '', { accessToken: 'local-test-token' }, { ip: 'seed' });
+  seed.socket.close(); await once(seed.socket, 'close');
+  const [id] = await runtime.listDurableObjectIds('ROOMS');
+  const storage = await runtime.unsafeGetDurableObjectStorage('nightcord-chat', 'ChatRoom', { id });
+  const profile = JSON.stringify({ id: 'sekai:sender', displayName: 'Sender', authenticated: true });
+  const start = 1700000000000;
+  await storage.exec(`WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<350)
+    INSERT INTO messages(name,message,timestamp,profile) SELECT 'Sender','Message ' || n,?+n,? FROM numbers`, start, profile);
+  const pass = await connect(room, '', { accessToken: 'local-test-token', history: true }, { ip: 'pass' });
+  const initial = pass.messages.find(frame => frame.type === 'room:history');
+  assert.equal(initial.direction, 'latest'); assert.equal(initial.more, true);
+  assert.equal(initial.messages.length, 100);
+  assert.equal(initial.messages[0].timestamp, start + 251);
+  assert.equal(pass.messages.filter(frame => frame.timestamp).length, 0, 'opted-in history uses batches');
+  const page = async (requestId, fields) => {
+    pass.send({ type: 'room:history', requestId, ...fields });
+    return pass.waitFor(frame => frame.requestId === requestId);
+  };
+  const older = await page('older', { before: start + 251, limit: 100000 });
+  assert.equal(older.messages.length, 100); assert.equal(older.messages[0].timestamp, start + 151);
+  assert.equal((await page('too-fast', { before: start + 151 })).code, 'rate_limited');
+  await delay(120);
+  assert.equal((await page('ambiguous', { before: start + 151, after: 0 })).code, 'invalid_cursor');
+  assert.equal((await page('invalid', { after: -1 })).code, 'invalid_cursor');
+  assert.equal((await page('float', { after: 1.5 })).code, 'invalid_cursor');
+  const guest = await connect(room, '', { name: 'Guest', history: true, after: 0 }, { ip: 'visitor' });
+  assert.equal(guest.messages.filter(frame => frame.timestamp).length, 100);
+  assert.equal(guest.messages.some(frame => frame.type === 'room:history'), false);
+  guest.send({ type: 'room:history', requestId: 'guest-read', before: start + 251, authenticated: true });
+  assert.equal((await guest.waitFor(frame => frame.requestId === 'guest-read')).code, 'login_required');
+  assert.equal(guest.messages.filter(frame => frame.timestamp).length, 100);
+  const resumed = await connect(room, '', { accessToken: 'local-test-token', history: true, after: start + 10 }, { ip: 'resumed' });
+  const first = resumed.messages.find(frame => frame.type === 'room:history');
+  assert.equal(first.messages[0].timestamp, start + 11); assert.equal(first.more, true);
+  const received = [...first.messages]; let more = first.more;
+  while (more) {
+    const cursor = received.at(-1).timestamp, requestId = `resume-${cursor}`;
+    resumed.send({ type: 'room:history', requestId, after: cursor });
+    const next = await resumed.waitFor(frame => frame.requestId === requestId);
+    received.push(...next.messages); more = next.more;
+    if (more) await delay(120);
+  }
+  assert.deepEqual(received.map(message => message.timestamp), Array.from({ length: 340 }, (_, i) => start + 11 + i));
+  // History reads never broadcast into another connection's live stream.
+  assert.equal(guest.messages.filter(frame => frame.timestamp).length, 100);
+  await storage.exec('DELETE FROM messages WHERE id<=200');
+  await delay(120);
+  const trimmed = await page('trimmed', { after: start + 10 });
+  assert.equal(trimmed.truncated, true); assert.equal(trimmed.messages[0].timestamp, start + 201);
+  const ns = await runtime.getDurableObjectNamespace('ROOMS');
+  await ns.get(ns.idFromString(id)).expireHistoryForTest();
+  const expired = await page('expired', { before: start + 251 });
+  assert.equal(expired.code, 'auth_required'); assert.equal(expired.messages, undefined);
+});
+
 test('server verifies account identity, ignores forged claims, and preserves subjects across connections', { skip: !!process.env.CHAT_BASE_URL, timeout: 45_000 }, async () => {
   const room = `identity-${crypto.randomUUID().slice(0, 12)}`;
   const guest = await connect(room, 'Shared name', { name: 'Shared name', user: { id: 'sekai:stable-subject', authenticated: true } });

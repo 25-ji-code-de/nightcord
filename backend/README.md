@@ -184,9 +184,20 @@ Frontend publication continues through the existing Cloudflare Pages integration
   are never broadcast or stored in room history. Individual cookie revocation is
   not supported by this stateless design.
 - Guest nicknames allow 32 UTF-16 code units, messages 256, as in the UI.
-- Joining replays the latest 100 messages. Each room retains at most 1,000
-  messages; older rows are deleted as new messages arrive. Timestamps remain
-  monotonic across restarts and hibernation.
+- Guests and legacy clients replay the latest 100 messages on each connection.
+  Pass clients opt into paged history with `history: true` in the authenticated
+  handshake: a fresh browser receives the latest 100, while reconnects or reloads
+  send `after` with the last received/cached timestamp and catch up in ascending
+  pages of 100. Older history uses `{ type: 'room:history', requestId, before }`;
+  catch-up uses the same request with `after` instead. Both cursors are exclusive.
+  Replies contain `messages`, `more`, `oldestTimestamp`, `latestTimestamp` and
+  `truncated`; the initial batch also has `initial: true`. Guests cannot use this
+  endpoint, expired Pass leases are rejected, and reads are paced to one per
+  100 ms per connection without consuming message-send quotas. New clients still
+  accept the old server replay for rolling deployments.
+  Each room retains at most 1,000 messages; older rows are deleted as new messages
+  arrive. A catch-up cursor older than retained history produces a visible notice.
+  Timestamps remain monotonic across restarts and hibernation.
 - WebSockets use the Hibernation API; connection metadata lives in attachments.
   Idle connections do not require a continuously active DO or heartbeat timer.
 - Each room persists a `room_visibility` preference by verified account or cookie

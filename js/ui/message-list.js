@@ -122,6 +122,7 @@ class MessageListView {
       this.ui.messageBuild = null;
       if (this.shouldAutoScrollToBottom()) this.ui.elements.chatlog.scrollTop = this.ui.elements.chatlog.scrollHeight;
       this.ui.alerts?.renderUnread();
+      this.ui.publicHistory?.rendered();
       this.ui.readingPosition?.rendered();
       PerformanceOptimizer.mark('renderMessages-end');
       PerformanceOptimizer.measure('renderMessages', 'renderMessages-start', 'renderMessages-end');
@@ -153,6 +154,7 @@ class MessageListView {
     if (shouldAutoScroll) chatlog.scrollTop = chatlog.scrollHeight;
     // Replacing history can remove overflow without dispatching a scroll event.
     if (rebuild) this.ui.alerts?.renderUnread();
+    this.ui.publicHistory?.rendered();
     this.ui.readingPosition?.rendered();
 
     if (measureRender) {

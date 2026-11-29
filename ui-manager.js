@@ -236,6 +236,7 @@ class UIManager {
     this.mentions = typeof NightcordMentions !== 'undefined' ? new NightcordMentions(this.sekaiRenderer) : null;
     this.alerts = new ChatAlerts(this);
     if (this.elements.main) this.readingPosition = new ChatReadingPosition(this);
+    if (this.elements.main) this.publicHistory = new PublicChatHistory(this);
 
     // 监听回复跳转事件
     this.setupReplyJumpListener();

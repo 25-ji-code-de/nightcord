@@ -16,6 +16,7 @@ import { RoomPush, pushDeviceKey, type RoomPushPreferences } from './room-push';
 import { reply } from './messaging/protocol';
 import { consumeRate, type RateDecision, type RatePolicy } from './rate-limit';
 import { ChatModeration } from './messaging/moderation';
+import { chatHistory } from './messaging/history';
 export { VoiceRoom } from './voice/room';
 export { VoiceQuota } from './voice/quota';
 export { DirectRoom } from './dm/room';
@@ -41,6 +42,7 @@ interface Session {
   guestFrames?: number[];
   guestBlockedUntil?: number;
   guestDenials?: number;
+  historyNextAt?: number;
 }
 type StoredMessage = { name: string; message: string; timestamp: number; profile: string };
 type ChatMessage = { name: string; message: string; timestamp: number; user: Profile; repeated?: boolean };
@@ -165,6 +167,7 @@ export class ChatRoom extends DurableObject<ChatEnv> {
       ctx.storage.sql.exec('ALTER TABLE messages ADD COLUMN client_id TEXT');
     }
     ctx.storage.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS messages_receipt ON messages(json_extract(profile,'$.id'),client_id)");
+    ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS messages_timestamp ON messages(timestamp)');
     this.moderation = new ChatModeration(ctx.storage.sql);
     const hasMembers = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'room_members'").toArray().length;
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS room_members (id TEXT PRIMARY KEY, profile TEXT NOT NULL)');
@@ -219,6 +222,7 @@ export class ChatRoom extends DurableObject<ChatEnv> {
     try { data = JSON.parse(raw); } catch { return this.reject(ws, 'Invalid JSON.'); }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return this.reject(ws, 'Expected a JSON object.');
     const frame = data as Record<string, unknown>;
+    if (frame.type === 'room:history') return this.sendHistory(ws, initial, frame);
     if (frame.type === 'push:attention') {
       if (initial.user?.authenticated && initial.authExpiresAt > Date.now() && typeof frame.device === 'string' && /^[a-f0-9]{64}$/.test(frame.device) && typeof frame.viewing === 'boolean') {
         ws.serializeAttachment({ ...initial, pushDevice: frame.device, pushViewing: frame.viewing });
@@ -329,10 +333,16 @@ export class ChatRoom extends DurableObject<ChatEnv> {
           else if (visibility === 'offline' && user.authenticated) this.broadcast({ type: 'room:members', users: this.visibleMembers() });
           return;
         }
-        const history = this.ctx.storage.sql.exec<StoredMessage>(
-          'SELECT name, message, timestamp, profile FROM messages ORDER BY id DESC LIMIT ?', HISTORY_LIMIT,
-        ).toArray().reverse();
-        for (const entry of history) ws.send(JSON.stringify({ name: entry.name, message: entry.message, timestamp: entry.timestamp, user: { isMobile: false, ...JSON.parse(entry.profile) } }));
+        if (user.authenticated && frame.history === true) {
+          const after = Number.isSafeInteger(frame.after) && Number(frame.after) >= 0 ? Number(frame.after) : undefined;
+          ws.send(JSON.stringify({ type: 'room:history', initial: true, direction: after === undefined ? 'latest' : 'after',
+            ...chatHistory(this.ctx.storage.sql, after) }));
+        } else {
+          const history = this.ctx.storage.sql.exec<StoredMessage>(
+            'SELECT name, message, timestamp, profile FROM messages ORDER BY id DESC LIMIT ?', HISTORY_LIMIT,
+          ).toArray().reverse();
+          for (const entry of history) ws.send(JSON.stringify({ name: entry.name, message: entry.message, timestamp: entry.timestamp, user: { isMobile: false, ...JSON.parse(entry.profile) } }));
+        }
         const seen = new Set<string>();
         for (const other of this.ctx.getWebSockets()) {
           const member = other.deserializeAttachment() as Session;
@@ -399,6 +409,21 @@ export class ChatRoom extends DurableObject<ChatEnv> {
   }
   webSocketError(ws: WebSocket): void { this.removeSession(ws); ws.close(1011, 'Connection error'); }
   private reject(ws: WebSocket, error: string, code?: string): void { ws.send(JSON.stringify({ error, code })); }
+  private sendHistory(ws: WebSocket, session: Session, frame: Record<string, unknown>): void {
+    const requestId = typeof frame.requestId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(frame.requestId) ? frame.requestId : undefined;
+    const send = (value: Record<string, unknown>) => ws.send(JSON.stringify({ type: 'room:history', requestId, ...value }));
+    if (!session.user?.authenticated) { send({ code: 'login_required' }); return; }
+    if (session.authExpiresAt <= Date.now()) { send({ code: 'auth_required' }); return; }
+    const forward = frame.after !== undefined, cursor = forward ? frame.after : frame.before;
+    if (!requestId || (forward && frame.before !== undefined) || !Number.isSafeInteger(cursor) || Number(cursor) < 0) {
+      send({ code: 'invalid_cursor' }); return;
+    }
+    if ((session.historyNextAt || 0) > Date.now()) { send({ code: 'rate_limited', retryAfter: 1 }); return; }
+    // Paging must not spend the account's send quota.
+    ws.serializeAttachment({ ...session, historyNextAt: Date.now() + 100 });
+    send({ direction: forward ? 'after' : 'before', ...chatHistory(this.ctx.storage.sql,
+      forward ? Number(cursor) : undefined, forward ? undefined : Number(cursor)) });
+  }
   private replayMessage(ws: WebSocket, user: Profile, frame: Record<string, unknown>): boolean {
     if (!frame.clientMessageId) return false;
     const saved = this.ctx.storage.sql.exec<StoredMessage>(

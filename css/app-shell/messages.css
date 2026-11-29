@@ -1,5 +1,8 @@
 /* Use a block list: revealing a group need not lay out every flex item again. */
 .messages { display: block; }
+.public-chat-history { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px 12px; font-size: 12px; color: var(--text-muted, #b9bbbe); }
+.public-chat-history[hidden] { display: none; }
+.public-chat-history button { min-height: 44px; }
 .messages > * + *, .message-batch > .message + .message { margin-top: 2px; }
 .message-batch {
   content-visibility: auto;

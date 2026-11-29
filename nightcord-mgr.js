@@ -58,6 +58,11 @@ class NightcordManager {
     this.roleplay = config.roleplay || null;
     this.fetch = config.fetch || ((...args) => globalThis.fetch(...args));
     this.visibilityState = { visibility: null, pending: null, available: false, reason: 'disconnected', error: '' };
+    this.historyState = { available: false, moreBefore: false, loading: false, syncing: false, error: '', truncated: false };
+    this.historyCursor = undefined;
+    this.historyBefore = undefined;
+    this.historyBuffer = new Map();
+    this.loadHistoryCursor = config.loadHistoryCursor;
     
     const createTransport = config.createTransport || (options => new WebSocketManager({
       ...options,
@@ -66,6 +71,7 @@ class NightcordManager {
     this.wsManager = createTransport({
       hostname: this.hostname,
       getAccessToken: config.getAccessToken,
+      getHistoryCursor: () => this.historyCursor,
       fetch: this.fetch,
       onAuthError: (error) => this.eventBus.emit('auth:required', { error }),
       onGuestError: (error) => this.eventBus.emit('guest:required', { error }),
@@ -139,6 +145,12 @@ class NightcordManager {
     this.roomname = roomname.replace(/[^a-zA-Z0-9_-]/g, "").replace(/_/g, "-").toLowerCase();
     this.resetVisibility();
     this.lastSeenTimestamp = 0;
+    this.cancelHistory();
+    const cursor = this.loadHistoryCursor?.(this.roomname);
+    this.historyCursor = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : undefined;
+    this.historyBefore = undefined;
+    this.historyBuffer.clear();
+    this.publishHistory({ available: false, moreBefore: false, truncated: false });
     this.wroteWelcomeMessages = false;
     this.roster.clear();
     this.eventBus.emit('roster:clear');
@@ -213,6 +225,8 @@ class NightcordManager {
    * @fires connection:open
    */
   handleConnectionOpen() {
+    this.historyInitial = false;
+    this.historySyncing = true;
     this.eventBus.emit('connection:open', { roomname: this.roomname });
   }
 
@@ -222,6 +236,7 @@ class NightcordManager {
    * @fires connection:close
    */
   handleConnectionClose() {
+    this.cancelHistory();
     this.resetVisibility('disconnected');
     this.eventBus.emit('connection:close', { roomname: this.roomname });
   }
@@ -242,6 +257,7 @@ class NightcordManager {
    * @fires roster:clear
    */
   handleReconnect() {
+    this.cancelHistory();
     this.resetVisibility();
     this.roster.clear();
     this.eventBus.emit('roster:clear');
@@ -258,6 +274,20 @@ class NightcordManager {
    * @fires message:received
    */
   handleMessage(data) {
+    if (data.type === 'room:history') {
+      if (data.initial && this.currentUser?.authenticated) {
+        this.historySyncing = true;
+        this.historyInitial = true;
+        this.historyMore = data.direction === 'after' && data.more;
+        this.acceptHistory(data);
+      } else if (this.historyRequest && data.requestId === this.historyRequest.id) {
+        const request = this.historyRequest;
+        clearTimeout(request.timer); this.historyRequest = null;
+        if (data.code) request.reject(Object.assign(new Error(data.code === 'auth_required' ? '登录状态正在刷新，请稍后重试。' : '历史消息加载失败，请重试。'), data));
+        else request.resolve(data);
+      }
+      return;
+    }
     if (data.type === 'room:visibility') {
       if (data.error) {
         if (data.requestId !== this._visibilityRequestId) return;
@@ -281,6 +311,7 @@ class NightcordManager {
     }
     if (data.type === 'session') {
       if (this.currentUser && this.currentUser.id !== data.user.id) {
+        this.cancelHistory(); this.historyBefore = undefined;
         const synced = this._visibilitySynced;
         this.resetVisibility();
         this._visibilitySynced = synced;
@@ -306,60 +337,155 @@ class NightcordManager {
     } else if (data.ready) {
       this._visibilitySynced = true;
       this.publishVisibility({ available: this.visibilityState.visibility !== null });
-      this.eventBus.emit('room:synced', { roomname: this.roomname });
-      if (!this.wroteWelcomeMessages) {
-        this.wroteWelcomeMessages = true;
-        this.eventBus.emit('room:ready', { 
-          roomname: this.roomname,
-          isPrivate: this.roomname.length === 64
-        });
-      }
+      if (this.historyInitial && this.historyMore) void this.syncHistory();
+      else this.finishHistorySync();
     } else if (data.timestamp > this.lastSeenTimestamp) {
+      if (this.historyInitial && this.historySyncing) {
+        this.historyBuffer.set(data.timestamp, data);
+        if (this.historyBuffer.size > 1000) this.historyBuffer.delete(this.historyBuffer.keys().next().value);
+        return;
+      }
       this.lastSeenTimestamp = data.timestamp;
+      if (this.historyState.available) this.historyCursor = data.timestamp;
+      this.eventBus.emit('message:received', this.decodeMessage(data));
+    }
+  }
 
-      // 检测是否是 Nako AI 消息
-      let message = data.message;
-      let isNakoMessage = false;
-      let senderName = data.name;
+  decodeMessage(data) {
+    // 检测是否是 Nako AI 消息
+    let message = data.message;
+    let isNakoMessage = false;
+    let senderName = data.name;
 
-      // 检测 AI 人设标记（如 [Nako], [Asagi] 等）
-      // 使用统一配置获取 AI 人设列表
-      const aiPersonas = this.aiConfig.getAllDisplayNames();
-      let aiPersona = null;
+    // 检测 AI 人设标记（如 [Nako], [Asagi] 等）
+    // 使用统一配置获取 AI 人设列表
+    const aiPersonas = this.aiConfig.getAllDisplayNames();
+    let aiPersona = null;
 
-      for (const persona of aiPersonas) {
-        if (message.startsWith(`[${persona}]`)) {
-          isNakoMessage = true;
-          aiPersona = persona;
-          message = message.slice(persona.length + 2); // 去掉 [Persona] 前缀
-          senderName = persona; // AI 消息的发送者应该是 AI 本身，而不是转发者
-          break;
-        }
+    for (const persona of aiPersonas) {
+      if (message.startsWith(`[${persona}]`)) {
+        isNakoMessage = true;
+        aiPersona = persona;
+        message = message.slice(persona.length + 2); // 去掉 [Persona] 前缀
+        senderName = persona; // AI 消息的发送者应该是 AI 本身，而不是转发者
+        break;
       }
+    }
 
-      // 语C角色消息（[角色:名字]正文）：与 AI 转发共用「由……转发」显示，
-      // 但不是 AI，因此不参与 Nako 的预览确认与上下文逻辑。AI 前缀优先。
-      let isRoleplayMessage = false;
-      if (!isNakoMessage) {
-        const role = this.roleplay?.decode(message, this.roomname);
-        if (role) {
-          isRoleplayMessage = true;
-          message = role.text;
-          senderName = role.name;
-        }
+    // 语C角色消息（[角色:名字]正文）：与 AI 转发共用「由……转发」显示，
+    // 但不是 AI，因此不参与 Nako 的预览确认与上下文逻辑。AI 前缀优先。
+    let isRoleplayMessage = false;
+    if (!isNakoMessage) {
+      const role = this.roleplay?.decode(message, this.roomname);
+      if (role) {
+        isRoleplayMessage = true;
+        message = role.text;
+        senderName = role.name;
       }
-      const forwarded = isNakoMessage || isRoleplayMessage;
+    }
+    const forwarded = isNakoMessage || isRoleplayMessage;
 
-      this.eventBus.emit('message:received', {
-        name: senderName,
-        message: message,
-        timestamp: data.timestamp,
-        user: forwarded ? null : data.user,
-        sender: forwarded ? data.user : null,
-        isNako: isNakoMessage,
-        isRoleplay: isRoleplayMessage,
-        repeated: data.repeated === true
-      });
+    return {
+      name: senderName,
+      message: message,
+      timestamp: data.timestamp,
+      user: forwarded ? null : data.user,
+      sender: forwarded ? data.user : null,
+      isNako: isNakoMessage,
+      isRoleplay: isRoleplayMessage,
+      repeated: data.repeated === true
+    };
+  }
+
+  publishHistory(change) {
+    Object.assign(this.historyState, change);
+    this.eventBus.emit('room:history-state', { ...this.historyState, roomname: this.roomname });
+  }
+  cancelHistory() {
+    this.historyGeneration = (this.historyGeneration || 0) + 1;
+    if (this.historyRequest) clearTimeout(this.historyRequest.timer);
+    this.historyRequest?.reject(new Error('连接已变更。'));
+    this.historyRequest = null;
+    this.historyBuffer.clear();
+    this.historySyncing = false;
+    this.publishHistory({ available: false, loading: false, syncing: false, error: '' });
+  }
+  acceptHistory(data) {
+    const rows = data.messages || [];
+    const before = data.direction === 'before';
+    if (before || this.historyBefore === undefined) this.historyBefore = rows[0]?.timestamp ?? this.historyCursor ?? 0;
+    if (!before) {
+      this.historyCursor = Math.max(this.historyCursor || 0, rows.at(-1)?.timestamp || 0);
+      this.lastSeenTimestamp = Math.max(this.lastSeenTimestamp, this.historyCursor);
+    }
+    this.eventBus.emit('room:history-page', { roomname: this.roomname, messages: rows.map(row => this.decodeMessage(row)), before });
+    this.publishHistory({ available: true, moreBefore: this.historyBefore > data.oldestTimestamp && data.oldestTimestamp > 0,
+      truncated: this.historyState.truncated || !!data.truncated, error: '' });
+  }
+  requestHistory(cursor) {
+    return new Promise((resolve, reject) => {
+      const id = `history-${this.historySequence = (this.historySequence || 0) + 1}`;
+      const timer = setTimeout(() => {
+        if (this.historyRequest?.id !== id) return;
+        this.historyRequest = null; reject(new Error('历史消息加载超时，请重试。'));
+      }, 10000);
+      this.historyRequest = { id, timer, resolve, reject };
+      if (!this.wsManager.send({ type: 'room:history', requestId: id, ...cursor })) {
+        clearTimeout(timer); this.historyRequest = null; reject(new Error('连接尚未恢复，请稍后重试。'));
+      }
+    });
+  }
+  async syncHistory() {
+    if (this.historyState.syncing || this.historyState.loading || !this.historyState.available) return;
+    const generation = this.historyGeneration;
+    this.historySyncing = true;
+    this.publishHistory({ syncing: true, error: '' });
+    try {
+      let more;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        if (generation !== this.historyGeneration) return;
+        const cursor = this.historyCursor || 0;
+        const data = await this.requestHistory({ after: cursor });
+        if (generation !== this.historyGeneration) return;
+        this.acceptHistory(data); more = data.more;
+        if (more && this.historyCursor <= cursor) throw new Error('历史消息同步未取得进展，请重试。');
+      } while (more);
+      this.finishHistorySync();
+    } catch (error) {
+      if (generation === this.historyGeneration) this.publishHistory({ syncing: false, error: error.message });
+    }
+  }
+  async loadOlderHistory() {
+    if (!this.historyState.available || !this.historyState.moreBefore || this.historyState.loading || this.historySyncing) return;
+    const generation = this.historyGeneration;
+    this.publishHistory({ loading: true, error: '' });
+    try {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      if (generation !== this.historyGeneration) return;
+      const data = await this.requestHistory({ before: this.historyBefore });
+      if (generation === this.historyGeneration) this.acceptHistory(data);
+    } catch (error) {
+      if (generation === this.historyGeneration) this.publishHistory({ error: error.message });
+    } finally {
+      if (generation === this.historyGeneration) this.publishHistory({ loading: false });
+    }
+  }
+  finishHistorySync() {
+    if (this.historyBuffer.size) {
+      const rows = [...this.historyBuffer.values()].sort((a, b) => a.timestamp - b.timestamp);
+      this.eventBus.emit('room:history-page', { roomname: this.roomname, messages: rows.map(row => this.decodeMessage(row)), before: false });
+      this.historyCursor = Math.max(this.historyCursor || 0, rows.at(-1).timestamp);
+      this.lastSeenTimestamp = Math.max(this.lastSeenTimestamp, this.historyCursor);
+      this.historyBuffer.clear();
+    }
+    this.historySyncing = false;
+    this.publishHistory({ syncing: false, error: '' });
+    this.eventBus.emit('room:synced', { roomname: this.roomname });
+    if (!this.wroteWelcomeMessages) {
+      this.wroteWelcomeMessages = true;
+      this.eventBus.emit('room:ready', { roomname: this.roomname, isPrivate: this.roomname.length === 64,
+        ...(this.historyInitial ? { paginated: true } : {}) });
     }
   }
 
@@ -368,6 +494,8 @@ class NightcordManager {
    * @fires room:left
    */
   leave() {
+    this.cancelHistory();
+    this.historyBuffer.clear();
     this.resetVisibility('disconnected');
     this.wsManager.disconnect();
     this.roster.clear();

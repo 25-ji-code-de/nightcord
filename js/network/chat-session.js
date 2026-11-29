@@ -13,6 +13,7 @@ class ChatSessionProtocol {
   constructor(config = {}) {
     this.hostname = config.hostname || 'chat.nightcord.de5.net';
     this.getAccessToken = config.getAccessToken || (async () => null);
+    this.getHistoryCursor = config.getHistoryCursor;
     this.onAuthError = config.onAuthError || (() => {});
     this._authTimer = null;
     this._authRefreshing = false;
@@ -58,7 +59,9 @@ class ChatSessionProtocol {
   }
 
   open(ws, { token }, username) {
-    ws.send(JSON.stringify({ ...(token ? { accessToken: token } : { name: username }), isMobile: ChatSessionProtocol.isMobileDevice() }));
+    const after = token ? this.getHistoryCursor?.() : undefined;
+    ws.send(JSON.stringify({ ...(token ? { accessToken: token, history: true,
+      ...(Number.isSafeInteger(after) && after >= 0 ? { after } : {}) } : { name: username }), isMobile: ChatSessionProtocol.isMobileDevice() }));
   }
 
   message(data, ws) {

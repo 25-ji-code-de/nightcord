@@ -154,6 +154,8 @@ NightcordManager 通过 EventBus 发出以下事件：
 | `room:joining` | `{ roomname }` | 正在加入房间 |
 | `room:ready` | `{ roomname, isPrivate }` | 房间准备就绪 |
 | `room:synced` | `{ roomname }` | 当前连接的历史与成员同步结束，重连时也触发 |
+| `room:history-page` | `{ roomname, messages, before }` | 登录用户的历史批次；单独合并显示，不触发实时消息提醒 |
+| `room:history-state` | `{ roomname, available, moreBefore, loading, syncing, error, truncated }` | 普通聊天室历史加载状态；访客不开放分页 |
 | `room:left` | `{ roomname }` | 离开房间 |
 | `message:received` | `{ name, message, timestamp }` | 收到消息 |
 | `message:sent` | `{ message }` | 发送消息 |

@@ -117,3 +117,35 @@ test('SEKAI parser runs without a renderer and retains tolerant decoding and tok
   assert.equal(tokens[0].desc.display, 'A B%ZZ');
   assert.equal(new Parser().tokenize('<$SEKAI:Format:enc=base64:aGk=>')[0].payload, 'hi');
 });
+
+test('paged history keeps AI context chronological without displacing recent messages or replaying commands', () => {
+  const h = fixture(), Conversation = vm.runInContext('AIConversation', h.context);
+  const conversation = new Conversation({ eventBus: h.bus, aiConfig: h.aiConfig,
+    loadMessages: () => [], getUser: () => ({ id: 'me' }), getRoom: () => 'one', getUsername: () => 'Me',
+    settings: { getItem() {}, setItem() {} }, ask() { assert.fail('History must not execute AI commands'); }, send() {} });
+  const row = timestamp => ({ name: 'Peer', message: '/nako ' + timestamp, timestamp });
+  h.bus.emit('room:history-page', { roomname: 'one', messages: [row(20), row(30)] });
+  h.bus.emit('room:history-page', { roomname: 'one', messages: [row(10), row(20)] });
+  h.bus.emit('room:history-page', { roomname: 'other', messages: [row(40)] });
+  assert.deepEqual(Array.from(conversation.getRecentHistory(), item => item.message), ['/nako 10', '/nako 20', '/nako 30']);
+  h.bus.emit('room:history-page', { roomname: 'one', messages: Array.from({ length: 2000 }, (_, i) => row(i + 100)) });
+  h.bus.emit('room:history-page', { roomname: 'one', messages: [row(10)] });
+  assert.equal(conversation.messages.length, 2000);
+  assert.equal(conversation.getRecentHistory(1)[0].message, '/nako 2099');
+  assert.equal(h.asks.length, 0);
+});
+
+test('loading an old AI reply does not confirm a new identical preview', () => {
+  const h = fixture(), Conversation = vm.runInContext('AIConversation', h.context), user = { id: 'sekai:me' };
+  const conversation = new Conversation({ eventBus: h.bus, aiConfig: h.aiConfig,
+    loadMessages: () => [], getUser: () => user, getRoom: () => 'one', getUsername: () => 'Me',
+    settings: { getItem() {}, setItem() {} }, ask() {}, send() {} });
+  h.bus.emit('nako:stream:end', { messageId: 'new', user: 'Nako', fullContent: 'hello' });
+  const old = { name: 'Nako', message: 'hello', timestamp: 1, sender: user, isNako: true };
+  h.bus.emit('room:history-page', { roomname: 'one', before: true, messages: [old] });
+  assert.equal(conversation.pending.size, 1);
+  assert.equal(conversation.messages.length, 2);
+  h.bus.emit('room:history-page', { roomname: 'one', before: false, messages: [{ ...old, timestamp: Date.now() + 100 }] });
+  assert.equal(conversation.pending.size, 0);
+  assert.equal(conversation.messages.length, 2);
+});

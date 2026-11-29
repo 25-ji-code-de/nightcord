@@ -126,6 +126,12 @@ class ChatUIEvents {
       this.ui.setConnectionStatus('');
       // room:synced also runs after reconnects, when the welcome is already shown.
       this.ui.mentionsReady = true;
+      if (data.paginated) {
+        // History batches are already merged, even when browser storage is unavailable.
+        this.ui.showWelcomeMessages(data);
+        this.ui.renderMessages();
+        return;
+      }
       // data.messages 为服务器返回的最新100条消息，格式应为 [{user, text, timestamp}, ...]
       const room = data.roomname || this.ui.currentRoom || 'nightcord-default';
       this.ui.currentRoom = room;

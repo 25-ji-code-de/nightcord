@@ -51,11 +51,17 @@ class Nightcord {
     this.chatRoom = new NightcordManager({
       hostname: config.hostname,
       getAccessToken: () => this.identity.getAccessToken(),
+      loadHistoryCursor: room => {
+        const messages = this.ui?.storage?.loadMessages(room) || [];
+        return Math.max(0, ...messages.filter(message => message.user !== '系统').map(message => message.timestamp || 0));
+      },
       eventBus: this.eventBus,
       aiConfig: window.AIConfig,
       roleplay: this.roleplay
     });
     this.ui = new UIManager(this.eventBus);
+    this.eventBus.on('room:history-load', () => void this.chatRoom.loadOlderHistory());
+    this.eventBus.on('room:history-retry', () => void (this.chatRoom.historySyncing ? this.chatRoom.syncHistory() : this.chatRoom.loadOlderHistory()));
     this.roleplayView = new RoleplayView(this.ui, this.roleplay);
     this.eventBus.on('room:visibility:set', ({ visibility }) => {
       if (this.ui.managedChat) void this.rooms.setVisibility(visibility);

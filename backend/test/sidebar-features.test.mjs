@@ -169,18 +169,14 @@ test('sidebar tools use real chat state and preserve scoped preferences', { time
     assert.equal(await page.evaluate(() => document.activeElement.classList.contains('message-highlighted')), true);
     await page.locator('#navigation-help').click();
     const helpQuery = page.locator('#tools-help-query');
-    await page.getByText('法律条款', { exact: true }).click();
-    const legal = page.locator('.tools-help details[open]');
-    assert.deepEqual(await legal.getByRole('link').allTextContents(), ['用户协议', '隐私政策', '版权声明', '开源许可']);
     await helpQuery.fill('隐私政策');
-    assert.equal(await legal.locator('summary').textContent(), '法律条款');
+    const legal = page.locator('.help-chapter:visible');
+    assert.equal(await legal.locator('h2').textContent(), '关于 Nightcord');
     assert.equal(await legal.getByRole('link', { name: '隐私政策' }).getAttribute('href'), 'https://docs.nightcord.de5.net/legal/complete/privacy-nightcord');
-    await helpQuery.fill('disclaimer');
-    assert.equal(await legal.locator('summary').textContent(), '免责声明');
-    assert.equal(await legal.locator('p').last().innerText(), '使用本网站即表示您已阅读并同意上述条款。');
+    assert.equal(await legal.locator('small').innerText(), '使用本网站即表示您已阅读并同意上述条款。');
     assert.equal(await legal.getByRole('link', { name: 'GitHub Issues' }).isVisible(), true);
-    await helpQuery.fill('附件');
-    assert.equal(await page.locator('.tools-help summary').textContent(), '发送消息、表情与附件');
+    await helpQuery.fill('分享图片、音乐和文件');
+    assert.equal(await page.locator('.help-article:visible summary').textContent(), '分享图片、音乐和文件');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#navigation-help').evaluate(node => node === document.activeElement), true);
     await page.locator('#navigation-help').click();
@@ -197,6 +193,82 @@ test('sidebar tools use real chat state and preserve scoped preferences', { time
     assert.equal(await rows(page).count(), 60);
     assert.equal(await page.evaluate(() => document.querySelector('.tools-results').children[50].contains(document.activeElement)), true);
     if (process.env.NIGHTCORD_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.NIGHTCORD_SCREENSHOT_DIR}/sidebar-search.png` });
+  });
+
+  await t.test('help topics start collapsed, search opens matches and cross-references reveal the destination', async t => {
+    const { page } = await fixture(t);
+    await page.locator('#messageInput').fill('draft while reading help');
+    await page.locator('#navigation-help').click();
+    const query = page.getByRole('searchbox', { name: '搜索帮助', exact: true });
+    const topics = page.getByRole('navigation', { name: '帮助主题' });
+    assert.equal(await topics.getByRole('button').count(), 9);
+    assert.equal(await page.locator('.help-article').count(), 50);
+    assert.equal(await page.locator('.help-article[open]').count(), 0);
+    assert.equal(await page.locator('.help-article:visible').count(), 4);
+    const first = page.locator('.help-article').first();
+    assert.equal(await first.locator('.help-prose').isVisible(), false);
+    await first.locator('summary').press('Enter');
+    assert.equal(await first.locator('.help-prose').isVisible(), true);
+    assert.match(await first.innerText(), /25点，Nightcord见。/);
+    await query.fill('房间与成员');
+    assert.equal(await page.locator('.help-article[open]:visible').count(), 5);
+    await page.getByRole('button', { name: '清除搜索' }).click();
+    assert.equal(await page.locator('.help-article[open]').count(), 1);
+    assert.equal(await first.locator('.help-prose').isVisible(), true);
+    await first.locator('summary').press('Space');
+    assert.equal(await first.locator('.help-prose').isVisible(), false);
+    assert.equal(await page.locator('.help-prose strong').filter({ hasText: '严禁' }).count(), 1);
+    const url = page.url();
+    await topics.getByRole('button', { name: '数据会保存在哪里' }).click();
+    assert.equal(await topics.getByRole('button', { name: '数据会保存在哪里' }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('.help-article:visible').count(), 5);
+    assert.equal(await page.locator('.help-article[open]').count(), 0);
+    assert.equal(page.url(), url);
+    await query.fill('内容没有保存');
+    assert.equal(await page.locator('.help-article:visible').count(), 1);
+    await page.locator('.help-article:visible').getByRole('link', { name: '哪些内容可以跨设备同步' }).click();
+    assert.equal(await query.inputValue(), '');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), '哪些内容可以跨设备同步');
+    assert.equal(await page.locator('.help-article[open]:visible summary').textContent(), '哪些内容可以跨设备同步');
+    assert.equal(page.url(), url);
+    await query.fill('NOT-A-HELP-TOPIC <script>');
+    assert.equal(await page.locator('.help-chapter:visible').count(), 0);
+    assert.equal(await page.locator('#tools-help-results .tools-empty').isVisible(), true);
+    await page.getByRole('button', { name: '清除搜索' }).click();
+    assert.equal(await query.evaluate(node => node === document.activeElement), true);
+    await query.fill('房间与成员');
+    assert.equal(await page.locator('.help-article:visible').count(), 5);
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Escape');
+      await page.locator('#navigation-help').click();
+    }
+    assert.equal(await page.locator('.help-article[open]').count(), 0);
+    await page.locator('.help-footer').getByRole('link', { name: '关于 Nightcord' }).press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), '项目说明与法律条款');
+    assert.equal(await page.locator('.help-article[open]:visible small').innerText(), '使用本网站即表示您已阅读并同意上述条款。');
+    assert.equal(await page.locator('.help-prose a[target="_blank"]').evaluateAll(links => links.every(link => link.rel.includes('noopener'))), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#messageInput').inputValue(), 'draft while reading help');
+
+    for (const viewport of [{ width: 375, height: 812 }, { width: 812, height: 375 }]) {
+      await page.setViewportSize(viewport);
+      await page.evaluate(() => features.open('help'));
+      assert.equal(await page.locator('.tools-body').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+      assert.equal(await topics.getByRole('button').evaluateAll(buttons => buttons.every(button => button.getBoundingClientRect().height >= 44)), true);
+      await query.fill('哪些内容可以跨设备同步');
+      assert.equal(await page.locator('.help-article[open]:visible table').isVisible(), true);
+      assert.equal(await page.locator('.tools-body').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+      await page.getByRole('button', { name: '清除搜索' }).click();
+      assert.equal(await page.locator('.help-article[open]').count(), 0);
+      if (process.env.NIGHTCORD_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.NIGHTCORD_SCREENSHOT_DIR}/help-${viewport.width}.png` });
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator('#navigation-help').click();
+    if (process.env.NIGHTCORD_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.NIGHTCORD_SCREENSHOT_DIR}/help-desktop.png` });
+    await topics.getByRole('button', { name: '聊天的时候' }).click();
+    await page.locator('.help-article:visible summary').getByText('关于私信', { exact: true }).click();
+    if (process.env.NIGHTCORD_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.NIGHTCORD_SCREENSHOT_DIR}/help-answer.png` });
   });
 
   await t.test('inbox excludes self and AI, persists read state, syncs tabs and handles live mentions', async t => {

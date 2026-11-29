@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 (function (global) {
   'use strict';
-  const { TITLES, PAGE_SIZE, HELP, element, button, helpEntry, externalLink, field, messageKey, validDate, timestamp, pad, localDate, localTime, durationText, listOf, safeText, punch, resume, imprint, taskIcon, clockDial, ticketNumber, timeCard, onRail } = SidebarHelpers;
+  const { TITLES, PAGE_SIZE, element, button, field, messageKey, validDate, timestamp, pad, localDate, localTime, durationText, listOf, safeText, punch, resume, imprint, taskIcon, clockDial, ticketNumber, timeCard, onRail } = SidebarHelpers;
 
   class SidebarFeatures {
     get storage() { return this._storage ||= new SidebarStorage(() => ({ room: this.ui.currentRoom, userId: this.ui.currentUser?.id })); }

@@ -1,52 +1,121 @@
 /* SPDX-License-Identifier: AGPL-3.0-only
  * Copyright (C) 2025 The 25-ji-code-de Team */
-/** SidebarHelpView: helpView component; sidebar supplies shared presentation context. */
+/** Topic selection and collapsed answers, with search across every topic. */
 const SidebarHelpView = (() => {
-const { HELP, element, helpEntry, externalLink, field } = SidebarHelpers;
+const { element, button, field } = SidebarHelpers;
 return class SidebarHelpView {
   constructor(sidebar) { this.sidebar = sidebar; }
 
+  prose(html, className = 'help-prose') {
+    const node = element('div', className);
+    node.innerHTML = DOMPurify.sanitize(html, {
+      ALLOWED_TAGS: ['p', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'code', 'strong', 'em', 'small'],
+      ALLOWED_ATTR: ['href', 'target', 'rel', 'scope', 'start'],
+    });
+    return node;
+  }
+
+  heading(level, item) {
+    const heading = element(level, '', item.title);
+    heading.id = item.id; heading.tabIndex = -1;
+    return heading;
+  }
+
   buildHelp() {
-    this.sidebar.content.append(element('p', 'tools-description', '关于 Nightcord，你可能想知道的事。'));
-    const search = field('搜索帮助', 'search', 'tools-help-query', this.sidebar.content);
-    search.placeholder = '搜索帮助内容';
-    const results = element('div', 'tools-help'); results.id = 'tools-help-results'; search.setAttribute('aria-controls', results.id);
-    const repo = 'https://github.com/25-ji-code-de/nightcord';
-    const legalDocs = 'https://docs.nightcord.de5.net/legal/complete';
-    const legalLinks = element('p', 'tools-links');
-    legalLinks.append(
-      externalLink('用户协议', `${legalDocs}/terms-nightcord`),
-      externalLink('隐私政策', `${legalDocs}/privacy-nightcord`),
-      externalLink('版权声明', `${repo}/blob/main/README.md#版权声明`),
-      externalLink('开源许可', `${repo}/blob/main/LICENSE`),
-    );
-    const contact = element('p');
-    contact.append('如果您是权利人，认为站内内容侵犯了您的权益，请通过 ', externalLink('GitHub Issues', `${repo}/issues`), ' 联系维护者，并附上相关内容的位置。');
-    const entries = HELP.map(([title, text]) => helpEntry(title, element('p', '', text)));
-    const disclaimer = helpEntry('免责声明',
-        element('p', '', 'Nightcord 是受《Project SEKAI》启发的非官方、非商业粉丝作品，与 SEGA、Colorful Palette、Crypton Future Media 等权利方无官方关联。'),
-        element('p', '', '角色、贴纸、音乐和音效等游戏素材的版权归各自权利人所有。若要转载或商用这些素材，请遵守权利方的授权要求。AGPL-3.0-only 开源许可仅适用于 Nightcord 的原创代码。'),
-        element('p', '', '本服务按现状提供。有关服务中断、数据丢失等情形的责任限制及例外，请参阅「法律条款」中的用户协议。'),
-        contact,
-        element('p', 'tools-legal-note', '使用本网站即表示您已阅读并同意上述条款。'),
-    );
-    disclaimer.dataset.keywords = 'Disclaimer';
-    entries.push(helpEntry('法律条款', legalLinks), disclaimer);
-    const render = () => {
-      const query = search.value.trim().toLocaleLowerCase();
-      results.replaceChildren();
-      for (const detail of entries) {
-        const searchable = [detail.textContent, detail.dataset.keywords].join(' ').toLocaleLowerCase();
-        if (!searchable.includes(query)) continue;
-        detail.open = !!query;
-        results.append(detail);
+    const { content } = this.sidebar, doc = NightcordHelpContent;
+    this.sidebar.title.textContent = doc.title;
+    this.targets = new Map(); this.chapters = [];
+    this.active = doc.sections[0].id; this.searching = false; this.savedOpen = new Set();
+    const intro = this.prose(doc.intro, 'help-intro');
+    const toolbar = element('div', 'help-search');
+    this.search = field('搜索帮助', 'search', 'tools-help-query', toolbar);
+    this.search.placeholder = '搜索帮助内容';
+    this.search.setAttribute('aria-controls', 'tools-help-results');
+    this.clear = button('清除搜索', () => { this.search.value = ''; this.filter(); this.search.focus(); }, 'help-clear');
+    this.clear.hidden = true; toolbar.append(this.clear);
+    this.status = element('p', 'help-search-status');
+    this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-atomic', 'true');
+    const topics = element('nav', 'help-topics'); topics.setAttribute('aria-label', '帮助主题');
+    const results = element('div', 'tools-help'); results.id = 'tools-help-results';
+    for (const chapter of doc.sections) {
+      const topic = button(chapter.title, () => {
+        this.active = chapter.id; this.search.value = ''; this.filter();
+        this.sidebar.body.scrollTo({ top: 0, behavior: 'instant' });
+      }, 'help-topic');
+      topic.setAttribute('aria-controls', chapter.id + '-panel'); topics.append(topic);
+      const section = element('section', 'help-chapter'); section.setAttribute('aria-labelledby', chapter.id);
+      section.id = chapter.id + '-panel';
+      const heading = this.heading('h2', chapter);
+      this.targets.set(chapter.id, { chapter: chapter.id, node: heading });
+      const lead = this.prose(chapter.entries.length ? chapter.html : '', 'help-prose help-chapter-intro');
+      section.append(heading, lead);
+      const articles = chapter.entries.length ? chapter.entries : [{ id: chapter.id + '-about', title: '项目说明与法律条款', html: chapter.html }];
+      const entries = articles.map(article => {
+        const node = element('details', 'help-article');
+        const summary = element('summary', '', article.title); summary.id = article.id;
+        this.targets.set(article.id, { chapter: chapter.id, node: summary, detail: node });
+        if (!chapter.entries.length) this.targets.set(chapter.id, { chapter: chapter.id, node: summary, detail: node });
+        node.append(summary, this.prose(article.html)); section.append(node);
+        return { node, text: node.textContent.toLocaleLowerCase() };
+      });
+      results.append(section);
+      this.chapters.push({ id: chapter.id, node: section, topic, lead, entries, text: (chapter.title + '\n' + lead.textContent).toLocaleLowerCase() });
+    }
+    this.empty = element('p', 'tools-empty', '没有找到相关内容，试试其他关键词。'); this.empty.hidden = true;
+    results.append(this.empty);
+    const footer = element('div', 'help-footer');
+    for (const [label, id] of [['反馈问题', 'help-反馈问题'], ['关于 Nightcord', 'help-关于-nightcord']]) {
+      const link = element('a', '', label); link.href = '#' + id; footer.append(link);
+    }
+    content.append(intro, toolbar, topics, this.status, results, footer);
+    this.search.addEventListener('input', () => this.filter());
+    this.listeners?.abort(); this.listeners = new AbortController();
+    content.addEventListener('click', event => {
+      const link = event.target.closest('a');
+      if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const href = link.getAttribute('href');
+      if (!href?.startsWith('#')) return;
+      const target = this.targets.get(href.slice(1));
+      if (!target) return;
+      event.preventDefault();
+      // Keep the room/invitation fragment intact. Cross-references also work
+      // when their destination has been filtered out of the current results.
+      this.active = target.chapter; this.search.value = ''; this.filter();
+      if (target.detail) target.detail.open = true;
+      target.node.focus({ preventScroll: true });
+      const body = this.sidebar.body;
+      body.scrollTo({ top: body.scrollTop + target.node.getBoundingClientRect().top - body.getBoundingClientRect().top - 24,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }, { signal: this.listeners.signal });
+    this.filter();
+  }
+
+  filter() {
+    const words = this.search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const matches = text => words.every(word => text.includes(word));
+    const searching = words.length > 0;
+    if (searching && !this.searching) {
+      this.savedOpen = new Set(this.chapters.flatMap(chapter => chapter.entries).filter(entry => entry.node.open).map(entry => entry.node));
+    }
+    let count = 0;
+    for (const chapter of this.chapters) {
+      const whole = matches(chapter.text);
+      let shown = 0;
+      for (const entry of chapter.entries) {
+        entry.node.hidden = searching && !(whole || matches(entry.text));
+        if (searching) entry.node.open = !entry.node.hidden;
+        else if (this.searching) entry.node.open = this.savedOpen.has(entry.node);
+        if (!entry.node.hidden) shown++;
       }
-      if (!results.children.length) results.append(element('p', 'tools-empty', '没有匹配的帮助内容。'));
-    };
-    search.addEventListener('input', render); this.sidebar.content.append(results); render();
-    const links = element('p', 'tools-links');
-    links.append(externalLink('项目文档', `${repo}#readme`), externalLink('反馈问题', `${repo}/issues`));
-    this.sidebar.content.append(links);
+      chapter.node.hidden = searching ? !shown : chapter.id !== this.active;
+      chapter.lead.hidden = searching || !chapter.lead.childElementCount;
+      chapter.topic.setAttribute('aria-pressed', String(!searching && chapter.id === this.active));
+      count += shown;
+    }
+    this.searching = searching;
+    this.clear.hidden = !this.search.value;
+    this.empty.hidden = count > 0;
+    this.status.textContent = searching ? `找到 ${count} 项相关内容` : '';
   }
 };
 })();

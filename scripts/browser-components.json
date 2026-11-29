@@ -43,6 +43,7 @@
     "js/sidebar/task-form.js",
     "js/sidebar/task-tickets.js",
     "js/sidebar/task-slips.js",
+    "js/sidebar/help-content.js",
     "js/sidebar/help.js"
   ],
   "ui-autocomplete.js": [

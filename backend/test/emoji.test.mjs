@@ -108,6 +108,11 @@ test('Unicode emoji rendering and native copying', { timeout: 30_000 }, async t 
     await input.fill(text);
     await input.press('Enter');
     const nodes = page.locator('#messages .nightcord-emoji');
+    const fold = page.locator('#messages .message-fold');
+    await fold.waitFor();
+    assert.equal(await fold.evaluate(el => el.open), false, 'emoji-heavy messages start folded');
+    assert.equal(await nodes.nth(127).isVisible(), false);
+    await fold.locator('summary').press('Enter');
     await nodes.nth(127).waitFor();
     assert.deepEqual(await page.evaluate(() => sent), [text]);
     assert.equal(await input.inputValue(), '');
@@ -162,6 +167,9 @@ test('Unicode emoji rendering and native copying', { timeout: 30_000 }, async t 
       roomname: 'emoji-test', messages: [{ user: 'User', text: sent[0], timestamp: Date.now() }]
     }));
     await page.waitForFunction(() => document.querySelectorAll('#messages .nightcord-emoji').length === 128);
+    assert.equal(await fold.evaluate(el => el.open), false, 'replayed messages retain the folding policy');
+    await fold.locator('summary').press('Enter');
+    await nodes.nth(127).waitFor();
     assert.equal(await page.locator('#messages .message-text').first().textContent(), text);
   });
 });

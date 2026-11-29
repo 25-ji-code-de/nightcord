@@ -23,16 +23,17 @@ test('SEKAI Pass expiry choices and mobile resume', { timeout: 120_000 }, async 
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const state = {};
-  const runtime = createRuntime(state, { origin });
-  t.after(() => runtime.dispose());
-  const apiBase = String(await runtime.ready).replace(/\/$/, '');
   const browser = await chromium.launch({ executablePath: process.env.NIGHTCORD_TEST_CHROMIUM || undefined });
   t.after(() => browser.close());
 
   async function fixture(t, { refresh = false, refreshFails = false } = {}) {
     state.revoked = false;
-    const context = await browser.newContext({ viewport: { width: 375, height: 667 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
-    t.after(() => context.close());
+    // Each scenario has its own guest/session budgets and room state.
+    const runtime = createRuntime(state, { origin });
+    let context;
+    t.after(async () => { await context?.close(); await runtime.dispose(); });
+    const apiBase = String(await runtime.ready).replace(/\/$/, '');
+    context = await browser.newContext({ viewport: { width: 375, height: 667 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
     const errors = [];
     t.after(() => assert.deepEqual(errors, []));
     await context.route('**/*', route => {

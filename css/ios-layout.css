@@ -67,7 +67,7 @@
   :root[data-ios-device] .settings-header h1 { font-size: var(--nc-phone-title); }
   :root[data-ios-device] .message-header { flex-wrap: wrap; gap: 2px 8px; }
   :root[data-ios-device] .message-user { min-width: 0; overflow-wrap: anywhere; }
-  :root[data-ios-device] .message-time { white-space: nowrap; }
+  :root[data-ios-device] .message-time { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   /* All editable fields need at least 16px to avoid iPhone focus zoom. */
   :root[data-ios-device] :is(.input, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"]), textarea, select) { font-size: max(16px, var(--nc-phone-body)); }
   /* These two DM fields also have component-level !important declarations. */

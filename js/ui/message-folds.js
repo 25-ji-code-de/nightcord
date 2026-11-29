@@ -5,6 +5,7 @@ class MessageFoldView {
     this.ui = ui;
     this.openMessages = new Set();
     this.openGroups = new Set();
+    this.messageNodes = new WeakMap();
     this.nodeGroups = new WeakMap();
     this.records = new Map();
     this.groups = [];
@@ -16,6 +17,23 @@ class MessageFoldView {
     if (scope !== this.scope) {
       this.openMessages.clear(); this.openGroups.clear(); this.scope = scope;
       this.source = null;
+    }
+  }
+  capture() {
+    this.ensureScope();
+    // Native details toggle events can run after a queued history redraw.
+    for (const details of this.ui.elements.chatlog.querySelectorAll('.message-fold')) {
+      const state = this.messageNodes.get(details);
+      if (state?.scope !== this.scope) continue;
+      if (details.open) this.openMessages.add(state.key); else this.openMessages.delete(state.key);
+    }
+  }
+  restore(fragment) {
+    for (const details of fragment.querySelectorAll('.message-fold')) {
+      const state = this.messageNodes.get(details);
+      if (state?.scope !== this.scope) continue;
+      details.open = this.openMessages.has(state.key);
+      state.update();
     }
   }
   prepare() {
@@ -67,6 +85,7 @@ class MessageFoldView {
       preview.hidden = details.open;
       if (details.open) this.openMessages.add(key); else this.openMessages.delete(key);
     };
+    this.messageNodes.set(details, { key, scope, update });
     summary.append(label, preview); details.append(summary, body); update();
     details.addEventListener('toggle', () => {
       if (scope !== this.scope || !details.isConnected) return;

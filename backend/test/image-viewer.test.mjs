@@ -138,6 +138,18 @@ test('images reveal decoded thumbnails and keep preview controls accessible', { 
       assert.deepEqual(await image.boundingBox(), before, 'known image dimensions preserve the placeholder size');
       assert.equal(await hint.isVisible(), true);
       assert.equal(await hint.innerText(), '查看图片');
+      if (mobile) {
+        // Measure descendants in the same style update: a nonzero global transition
+        // can leave their inherited visibility hidden for another animation frame.
+        const visibility = await image.evaluate(el => {
+          el.classList.add('loading');
+          const label = el.querySelector('.sekai-image-spoiler-label span');
+          const hidden = getComputedStyle(label).visibility;
+          el.classList.remove('loading');
+          return [hidden, getComputedStyle(label).visibility, label.innerText];
+        });
+        assert.deepEqual(visibility, ['hidden', 'visible', '查看图片']);
+      }
       assert.equal(await image.locator('img').evaluate(el => getComputedStyle(el).filter), 'blur(18px)', 'loaded image starts blurred without a clear flash');
       if (mobile) await image.tap();
       else await image.press('Enter');

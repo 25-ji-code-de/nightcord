@@ -12,6 +12,7 @@ import { createRuntime } from './runtime.mjs';
 test('browser identity, profiles, persistence, tabs, login/logout and blocked cookies', { timeout: 180_000 }, async () => {
   const state = {};
   let runtime;
+  let blockedRuntime;
   const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
   const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.json': 'application/json' };
   const server = createServer(async (req, res) => {
@@ -28,7 +29,6 @@ test('browser identity, profiles, persistence, tabs, login/logout and blocked co
     const origin = `http://127.0.0.1:${server.address().port}`;
     runtime = createRuntime(state, { origin });
     const apiBase = String(await runtime.ready).replace(/\/$/, '');
-    const wsBase = apiBase.replace(/^http/, 'ws');
     browser = await chromium.launch({ executablePath: process.env.NIGHTCORD_TEST_CHROMIUM || undefined });
     // CI runners are slower; allow more time for browser actions there.
     const actionTimeout = Number(process.env.NIGHTCORD_ACTION_TIMEOUT || (process.env.CI ? 60_000 : 30_000));
@@ -36,9 +36,10 @@ test('browser identity, profiles, persistence, tabs, login/logout and blocked co
     const errors = [];
     const room = `browser-${crypto.randomUUID().slice(0, 12)}`;
     async function pageFor(authenticated, viewport, options = {}) {
+      const contextApiBase = options.apiBase || apiBase;
       const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
       await context.route('**/*', route => {
-        if (route.request().url().startsWith(origin) || route.request().url().startsWith(apiBase)) return route.continue();
+        if (route.request().url().startsWith(origin) || route.request().url().startsWith(contextApiBase)) return route.continue();
         if (route.request().url() === 'https://example.com/avatar.png') return route.fulfill({
           contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#9977dd"/></svg>',
         });
@@ -60,7 +61,7 @@ test('browser identity, profiles, persistence, tabs, login/logout and blocked co
           localStorage.setItem('sekai_pass_expires_at', String(Date.now() + 3600000));
           localStorage.setItem('sekai_pass_user', JSON.stringify({ sub: 'forged-cache', name: 'Forged cached name' }));
         }
-      }, { wsBase, apiBase, room, authenticated, blockCookies: options.blockCookies });
+      }, { wsBase: contextApiBase.replace(/^http/, 'ws'), apiBase: contextApiBase, room, authenticated, blockCookies: options.blockCookies });
       const page = await context.newPage();
       page.setDefaultTimeout(actionTimeout);
       page.setDefaultNavigationTimeout(actionTimeout);
@@ -344,17 +345,25 @@ test('browser identity, profiles, persistence, tabs, login/logout and blocked co
     await firstTab.context().close();
 
     // Cookie rejection must stop instead of endlessly creating new identities.
-    await delay(5500);
-    const blocked = await pageFor(false, { width: 1280, height: 900 }, { defer: true, blockCookies: true });
+    // Isolate its request budgets from the login/reload scenarios above.
+    blockedRuntime = createRuntime({}, { origin });
+    const blockedApiBase = String(await blockedRuntime.ready).replace(/\/$/, '');
+    const blocked = await pageFor(false, { width: 1280, height: 900 }, { defer: true, blockCookies: true, apiBase: blockedApiBase });
+    const sessionStatuses = [];
+    blocked.on('response', response => {
+      if (response.url() === `${blockedApiBase}/api/guest/session` && response.request().method() === 'POST') sessionStatuses.push(response.status());
+    });
     await blocked.goto(origin);
     await blocked.waitForFunction(() => nightcord.chatRoom.wsManager.shouldReconnect === false);
     assert.equal(await blocked.evaluate(() => nightcord.chatRoom.wsManager.ready), false);
     assert.equal(await blocked.evaluate(() => nightcord.chatRoom.wsManager.protocol._guestRecoveries), 2);
-    assert.ok(!(await blocked.context().cookies(apiBase)).some(c => c.name === '__Host-nightcord_guest'));
+    assert.deepEqual(sessionStatuses, [200, 200], 'cookie recovery reaches both handshakes without rate limiting');
+    assert.ok(!(await blocked.context().cookies(blockedApiBase)).some(c => c.name === '__Host-nightcord_guest'));
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
+    await blockedRuntime?.dispose();
     await runtime?.dispose();
   }
 });

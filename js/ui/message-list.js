@@ -73,6 +73,7 @@ class MessageListView {
 
     const measureRender = rebuild && typeof PerformanceOptimizer !== 'undefined';
     if (measureRender) PerformanceOptimizer.mark('renderMessages-start');
+    if (rebuild) this.ui.messageFolds?.capture();
 
     // Build larger histories off the live document in short frame budgets.
     // Keep the existing list in place until the replacement is complete, so
@@ -117,6 +118,9 @@ class MessageListView {
       }
       this.ui.messageIndex = build.index;
       this.ui.messageMeta = build.meta;
+      // Readers can toggle the old rows while a large history is built offscreen.
+      this.ui.messageFolds?.capture();
+      this.ui.messageFolds?.restore(build.fragment);
       this.ui.elements.chatlog.replaceChildren(this.groupMessages(build.fragment), ...streams);
       this.ui.messageFolds?.apply();
       this.ui.messageBuild = null;

@@ -246,11 +246,18 @@ test('text tools insert into the draft and round-trip through the message render
 
   await t.test('modal dialogs contain focus, restore it and preserve image spoiler behavior', async () => {
     await page.evaluate(() => {
-      const image = ui.sekaiRenderer.renderImageV2({ spoiler: 'true', alt: '测试图片' }, '/icons/favicon.svg');
+      const image = ui.sekaiRenderer.renderImageV2({ spoiler: 'true', alt: '测试图片' }, `${location.origin}/icons/favicon.svg`);
       document.querySelector('#messages').append(image);
     });
     const image = page.locator('.sekai-image-spoiler');
+    await image.scrollIntoViewIfNeeded();
+    // Keyboard activation is intentionally ignored until the thumbnail is decoded.
+    await page.waitForFunction(() => {
+      const image = document.querySelector('.sekai-image-spoiler');
+      return !image.classList.contains('loading') && image.querySelector('img')?.naturalWidth > 0;
+    });
     await image.press('Enter');
+    assert.equal(await image.evaluate(el => el.classList.contains('revealed')), true);
     assert.equal(await page.getByRole('dialog', { name: '图片预览' }).count(), 0);
     await image.press('Enter');
     const viewer = page.getByRole('dialog', { name: '图片预览' });

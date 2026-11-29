@@ -24,7 +24,7 @@ test('iOS layout preserves preferences and keeps phone controls within the visib
     const origin = `http://127.0.0.1:${server.address().port}`;
     const useWebkit = process.env.NIGHTCORD_TEST_BROWSER === 'webkit';
     browser = await (useWebkit ? webkit : chromium).launch(useWebkit ? {} : { executablePath: process.env.NIGHTCORD_TEST_CHROMIUM || undefined });
-    const context = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const context = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'UTC', serviceWorkers: 'block', reducedMotion: 'reduce' });
     const errors = [];
     context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
     await context.route('**/*', route => {
@@ -37,8 +37,9 @@ test('iOS layout preserves preferences and keeps phone controls within the visib
     const setup = () => page.evaluate(() => {
       window.iosUI = new UIManager(new EventBus());
       iosUI.setupChatRoom(() => {}, () => {});
-      iosUI.addChatMessage('K', '今晚也一起完成作业吧。');
-      iosUI.addChatMessage('Amia', '嗯，先把这一段写完。');
+      // Include the longer overnight clock on every machine, regardless of run time.
+      iosUI.addChatMessage('K', '今晚也一起完成作业吧。', Date.parse('2026-01-01T04:30:00Z'));
+      iosUI.addChatMessage('Amia', '嗯，先把这一段写完。', Date.parse('2026-01-01T04:30:01Z'));
     });
     const openSettings = async () => {
       if (await page.locator('.sidebar-toggle').isVisible() && !await page.locator('#navigation-settings').isVisible()) await page.locator('.sidebar-toggle').click();

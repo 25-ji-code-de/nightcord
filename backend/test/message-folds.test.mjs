@@ -7,7 +7,7 @@ import { readBrowserScript, readBrowserStyle } from '../../scripts/browser-sourc
 test('message folding preserves content, chronology, keyboard controls and reply targets', { timeout: 45000 }, async t => {
   const browser = await chromium.launch({ executablePath: process.env.NIGHTCORD_TEST_CHROMIUM || undefined });
   t.after(() => browser.close());
-  async function fixture(t, width = 600) {
+  async function fixture(t, width = 600, { optimizer = true } = {}) {
     const context = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
     t.after(() => context.close());
     const page = await context.newPage(), errors = [];
@@ -25,6 +25,7 @@ test('message folding preserves content, chronology, keyboard controls and reply
     await page.goto('http://nightcord-folding.test/');
     for (const file of ['purify.js', 'sekai-escape.js', 'performance-optimizer.js', 'event-bus.js', 'ai-config.js',
       'storage-manager.js', 'file-upload-service.js', 'sekai-renderer.js', 'user-profile.js', 'ui-manager.js']) {
+      if (!optimizer && file === 'performance-optimizer.js') continue;
       await page.addScriptTag({ content: readBrowserScript(file) });
     }
     await page.evaluate(() => {
@@ -57,6 +58,44 @@ test('message folding preserves content, chronology, keyboard controls and reply
     assert.equal(await page.locator('.message[data-timestamp="1700000003000"] details').getAttribute('open'), '');
     await page.evaluate(async () => { ui.currentRoom = 'other-room'; ui.messages = ui.messages.map(message => ({ ...message })); ui.renderMessages(); await done(); });
     assert.equal(await page.locator('.message-fold[open]').count(), 0);
+  });
+
+  await t.test('immediate redraws retain expansion and collapse before native toggle events run', async t => {
+    const page = await fixture(t, 600, { optimizer: false });
+    const states = await page.evaluate(() => {
+      ui.messages = [row('长消息'.repeat(100), 0)];
+      ui.renderMessages();
+      return [true, false].map(open => {
+        document.querySelector('.message-fold').open = open;
+        ui.renderMessages();
+        return document.querySelector('.message-fold').open;
+      });
+    });
+    assert.deepEqual(states, [true, false]);
+    await page.evaluate(() => done());
+    assert.equal(await page.locator('.message-fold').evaluate(el => el.open), false, 'detached toggle events cannot reopen the message');
+  });
+
+  await t.test('toggles during a large history build survive replacing the old rows', async t => {
+    const page = await fixture(t);
+    const states = await page.evaluate(async () => {
+      ui.messages = [row('长消息'.repeat(100), 0), ...Array.from({ length: 79 }, (_, i) => row(`普通消息 ${i}`, i + 1))];
+      ui.renderMessages(); await done();
+      const states = [];
+      for (const open of [true, false]) {
+        ui.renderMessages(); await new Promise(requestAnimationFrame);
+        const building = !!ui.messageBuild;
+        document.querySelector('.message-fold').open = open;
+        await done();
+        const details = document.querySelector('.message-fold');
+        states.push({ building, open: details.open, previewHidden: details.querySelector('.message-fold-preview').hidden });
+      }
+      return states;
+    });
+    assert.deepEqual(states, [
+      { building: true, open: true, previewHidden: true },
+      { building: true, open: false, previewHidden: false },
+    ]);
   });
 
   await t.test('live group collapse retains interleaved conversation, expansion and reply indexes', async t => {

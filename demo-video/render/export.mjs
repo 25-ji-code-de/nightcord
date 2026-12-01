@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { getProfile, here, FPS } from './config.mjs';
 import { checkEncoder, encode } from './encode.mjs';
 
-if (process.argv.length > 3) throw new Error('用法：node demo-video/render/export.mjs [preview|final]');
+if (process.argv.length > 3) throw new Error('用法：node demo-video/render/export.mjs [preview|qhd|final]');
 const profile = getProfile(process.argv[2] || 'preview');
 const workers = Number(process.env.DEMO_WORKERS ?? profile.workers);
 if (!Number.isInteger(workers) || workers < 1 || workers > 32) throw new Error('DEMO_WORKERS 必须为 1–32 的整数。');

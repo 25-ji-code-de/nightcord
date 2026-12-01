@@ -1,7 +1,7 @@
 // 构建 DOM：一次性创建所有元素，之后每帧只改样式。
 const svgNS = 'http://www.w3.org/2000/svg';
 const sourceProfile = new URLSearchParams(location.search).get('profile');
-if (sourceProfile && !['preview', 'final'].includes(sourceProfile)) throw new Error('未知素材版本：' + sourceProfile);
+if (sourceProfile && !['preview', 'qhd', 'final'].includes(sourceProfile)) throw new Error('未知素材版本：' + sourceProfile);
 // 不带参数时仍可查看仓库中的原始截图；正式导出始终使用各版本重新生成的素材。
 const source = (folder, name) => `../${sourceProfile ? `build/${sourceProfile}/` : ''}${folder}/${name}.png`;
 $('#card-a').src = source('assets', 'card-chooser');

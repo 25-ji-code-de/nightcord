@@ -58,8 +58,8 @@ export function encode(profile, output = profile.output) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  const profile = getProfile(['preview', 'final'].includes(args[0]) ? args.shift() : undefined);
-  if (args.length > 1) throw new Error('用法：node render/encode.mjs [preview|final] [输出.mp4]');
+  const profile = getProfile(['preview', 'qhd', 'final'].includes(args[0]) ? args.shift() : undefined);
+  if (args.length > 1) throw new Error('用法：node render/encode.mjs [preview|qhd|final] [输出.mp4]');
   // 保持旧 encode.sh 的相对路径语义：以 demo-video/ 为基准。
   encode(profile, args[0] ? resolve(here('../'), args[0]) : profile.output);
 }

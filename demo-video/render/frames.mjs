@@ -33,7 +33,7 @@ async function worker() {
     const i = next++;
     if (i >= end) break;
     await page.evaluate(t => window.render(t), i / FPS);
-    await page.screenshot({ path: join(outDir, `f${String(i).padStart(5, '0')}.png`), type: 'png', scale: 'device' });
+    await page.screenshot({ path: join(outDir, `f${String(i).padStart(5, '0')}.png`), type: 'png', scale: 'device', timeout: 120000 });
     if (pageError) throw pageError;
     if (++done % 120 === 0) {
       const rate = done / ((Date.now() - t0) / 1000);

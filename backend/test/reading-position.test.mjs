@@ -107,6 +107,52 @@ test('reading bookmarks and new-message navigation', { timeout: 90_000 }, async 
     assert.equal(await page.locator('.chat-reading-resume').isVisible(), false);
   });
 
+  for (const persisted of [false, true]) {
+    await t.test(`${persisted ? 'back-forward cache restoration' : 'tab visibility changes'} preserves reading position and unread messages`, async t => {
+      const page = await fixture(t);
+      const saved = await readHistory(page);
+      await page.evaluate(() => incoming(1700000000200)); await settled(page);
+      const top = await page.locator('#messages').evaluate(log => log.scrollTop);
+      await page.evaluate(persisted => {
+        if (persisted) window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, persisted);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem(ui.readingPosition.scope)).timestamp), saved.timestamp);
+      await page.evaluate(() => { incoming(1700000000201); incoming(1700000000202); }); await settled(page);
+      await page.evaluate(persisted => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (persisted) window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      }, persisted);
+      await settled(page);
+      assert.equal(await page.locator('#messages').evaluate(log => log.scrollTop), top);
+      assert.equal(await page.evaluate(() => ui.isAtBottom), false);
+      assert.equal(await page.locator('.chat-reading-new').textContent(), '3 条新消息');
+      await page.locator('.chat-reading-new').click();
+      await page.waitForFunction(() => Number(document.activeElement?.dataset.timestamp) === 1700000000200);
+    });
+  }
+
+  await t.test('tab visibility changes keep following new messages when already at the bottom', async t => {
+    const page = await fixture(t);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      incoming(1700000000200);
+    });
+    await settled(page);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      incoming(1700000000201);
+    });
+    await settled(page);
+    assert.equal(await page.evaluate(() => ui.isAtBottom), true);
+    assert.ok(await page.locator('#messages').evaluate(log => log.scrollHeight - log.scrollTop - log.clientHeight < 2));
+    assert.equal(await page.locator('.chat-reading-new').isVisible(), false);
+  });
+
   await t.test('rooms and identities keep separate bookmarks and sidebar return starts at latest', async t => {
     const page = await fixture(t);
     const saved = await readHistory(page);

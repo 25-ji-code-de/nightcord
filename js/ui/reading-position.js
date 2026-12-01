@@ -23,9 +23,11 @@ class ChatReadingPosition {
     this.onScroll = () => { this.scheduleCapture(); this.render(); };
     for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(event, this.onInteraction, { passive: true });
     log.addEventListener('scroll', this.onScroll, { passive: true });
-    this.onPageHide = () => this.leave();
-    this.onVisibility = () => { if (document.hidden) this.leave(); else this.open(); };
-    this.onPageShow = event => { if (event.persisted) this.open(); };
+    // Hiding or restoring the document keeps the same reading session. Only
+    // entering a room/view should reset its position and unread navigation.
+    this.onPageHide = () => this.checkpoint();
+    this.onVisibility = () => { if (document.hidden) this.checkpoint(); else this.rendered(); };
+    this.onPageShow = event => { if (event.persisted) this.rendered(); };
     window.addEventListener('pagehide', this.onPageHide);
     window.addEventListener('pageshow', this.onPageShow);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -69,8 +71,11 @@ class ChatReadingPosition {
     const { main, chatlog } = this.ui.elements;
     return !!chatlog.getClientRects().length && !main.matches('.tool-view, .dm-view, .rooms-view') && !main.inert;
   }
+  checkpoint() {
+    this.capture(); this.save(); clearTimeout(this.captureTimer);
+  }
   leave() {
-    this.capture(); this.save(); clearTimeout(this.captureTimer); this.version++;
+    this.checkpoint(); this.version++;
   }
   open() {
     this.save(); clearTimeout(this.captureTimer);

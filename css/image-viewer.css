@@ -3,6 +3,7 @@
    ============================================ */
 
 .sekai-image-viewer {
+  --sekai-viewer-bottom: max(30px, calc(env(safe-area-inset-bottom) + 16px));
   position: fixed;
   top: 0;
   left: 0;
@@ -89,7 +90,7 @@
 /* Toolbar */
 .sekai-viewer-toolbar {
   position: absolute;
-  bottom: max(30px, calc(env(safe-area-inset-bottom) + 16px));
+  bottom: var(--sekai-viewer-bottom);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -132,6 +133,12 @@
   transform: scale(0.95);
 }
 
+.sekai-viewer-btn:disabled,
+.sekai-viewer-original:disabled { opacity: 0.65; cursor: default; transform: none; }
+
+.sekai-viewer-btn:focus-visible,
+.sekai-viewer-original:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
 .sekai-viewer-scale {
   font-family: var(--sekai-font-mono, monospace);
   font-size: 14px;
@@ -148,7 +155,7 @@
   top: max(20px, calc(env(safe-area-inset-top) + 8px));
   left: 50%;
   transform: translateX(-50%);
-  max-width: 80%;
+  max-width: calc(100% - 152px);
   padding: 10px 20px;
   background: rgba(30, 25, 40, 0.8);
   backdrop-filter: blur(12px);
@@ -157,7 +164,40 @@
   animation: sekai-viewer-slide-down 0.3s ease 0.1s backwards;
   z-index: 100001;
   transition: opacity 0.3s ease, transform 0.3s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
+
+.sekai-viewer-status {
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.sekai-viewer-status:empty { display: none; }
+.sekai-viewer-original {
+  position: absolute;
+  left: max(20px, calc(env(safe-area-inset-left) + 12px));
+  bottom: calc(var(--sekai-viewer-bottom) + 10px);
+  min-height: 44px;
+  padding: 10px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font: inherit;
+  font-size: 14px;
+  line-height: 24px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.3s ease, color 0.2s ease;
+}
+.sekai-viewer-original:hover:not(:disabled) { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+.sekai-viewer-original[hidden] { display: none; }
 
 /* Standalone Close Button (Top Right) */
 .sekai-viewer-close-fixed {
@@ -190,6 +230,11 @@
 }
 
 /* Hide UI on Idle */
+.sekai-image-viewer.ui-hidden .sekai-viewer-original {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .sekai-image-viewer.ui-hidden .sekai-viewer-toolbar {
   opacity: 0;
   pointer-events: none;
@@ -218,7 +263,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 500px;
+  max-width: 100%;
   display: inline-block;
 }
 
@@ -266,16 +311,35 @@
 }
 
 /* Mobile Adjustments */
+@media screen and (max-width: 800px) {
+  .sekai-viewer-original { bottom: var(--sekai-viewer-bottom); }
+  .sekai-viewer-original:not([hidden]) ~ .sekai-viewer-toolbar {
+    bottom: calc(var(--sekai-viewer-bottom) + 56px);
+  }
+}
+
 @media screen and (max-width: 600px) {
+  .sekai-image-viewer {
+    --sekai-viewer-bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
+  }
+
+  .sekai-viewer-original {
+    left: max(16px, calc(env(safe-area-inset-left) + 12px));
+  }
+
   .sekai-viewer-toolbar {
-    bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
-    padding: 10px 16px;
-    gap: 6px;
+    padding: 8px;
+    gap: 4px;
+    width: max-content;
+    max-width: calc(100% - 16px);
+    flex-wrap: wrap;
+    justify-content: center;
   }
 
   .sekai-viewer-btn {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
   }
 
   .sekai-viewer-btn svg {
@@ -285,18 +349,19 @@
 
   .sekai-viewer-scale {
     font-size: 12px;
-    min-width: 45px;
+    min-width: 48px;
+    padding: 0;
   }
 
   .sekai-viewer-info {
     top: max(15px, calc(env(safe-area-inset-top) + 8px));
-    max-width: 90%;
+    max-width: calc(100% - 144px);
     padding: 8px 16px;
   }
 
   .sekai-viewer-filename {
     font-size: 12px;
-    max-width: 300px;
+    max-width: 100%;
   }
 
   .sekai-viewer-image {

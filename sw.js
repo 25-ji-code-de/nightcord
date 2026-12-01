@@ -35,6 +35,8 @@ const DEVICE_CACHE = 'nightcord-device';
 const DEVICE_STATE = '/__nightcord_push_state__';
 
 const PRECACHE = [
+  '/js/services/media-urls.js',
+  '/js/ui/image-viewer-media.js',
   '/css/direct-messages.css',
   '/js/services/direct-messages.js',
   '/js/app/room-destination.js',

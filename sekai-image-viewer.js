@@ -55,6 +55,7 @@ class SekaiImageViewer {
     this.isZooming = false;
 
     this.createViewer();
+    this.media = new SekaiImageViewerMedia(this);
     this.bindEvents();
   }
 
@@ -66,7 +67,7 @@ class SekaiImageViewer {
       <div class="sekai-viewer-backdrop"></div>
       <div class="sekai-viewer-container">
         <img class="sekai-viewer-image" alt="Preview">
-        <div class="sekai-viewer-loading">
+        <div class="sekai-viewer-loading" aria-hidden="true">
           <div class="sekai-spinner"></div>
         </div>
       </div>
@@ -77,6 +78,13 @@ class SekaiImageViewer {
           <line x1="6" y1="6" x2="18" y2="18"></line>
         </svg>
       </button>
+
+      <div class="sekai-viewer-info">
+        <span class="sekai-viewer-filename"></span>
+        <span class="sekai-viewer-status" role="status" aria-live="polite"></span>
+      </div>
+
+      <button type="button" class="sekai-viewer-original" hidden>查看原图</button>
 
       <div class="sekai-viewer-toolbar">
         <button type="button" class="sekai-viewer-btn" data-action="zoom-out" title="缩小 (Scroll Down)" aria-label="缩小">
@@ -106,7 +114,7 @@ class SekaiImageViewer {
             <path d="M3 3v5h5"></path>
           </svg>
         </button>
-        <button type="button" class="sekai-viewer-btn" data-action="download" title="下载 (D)" aria-label="下载">
+        <button type="button" class="sekai-viewer-btn" data-action="download" title="下载原图 (D)" aria-label="下载原图">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
@@ -120,9 +128,6 @@ class SekaiImageViewer {
           </svg>
         </button>
       </div>
-      <div class="sekai-viewer-info">
-        <span class="sekai-viewer-filename"></span>
-      </div>
     `;
 
     document.body.appendChild(viewer);
@@ -135,6 +140,9 @@ class SekaiImageViewer {
     this.scaleText = viewer.querySelector('.sekai-viewer-scale');
     this.filenameText = viewer.querySelector('.sekai-viewer-filename');
     this.fixedCloseBtn = viewer.querySelector('.sekai-viewer-close-fixed');
+    this.originalBtn = viewer.querySelector('.sekai-viewer-original');
+    this.statusText = viewer.querySelector('.sekai-viewer-status');
+    this.downloadBtn = viewer.querySelector('[data-action="download"]');
   }
 
   bindEvents() {
@@ -142,11 +150,12 @@ class SekaiImageViewer {
     
     // Fixed close button
     this.fixedCloseBtn.addEventListener('click', () => this.close());
+    this.originalBtn.addEventListener('click', () => this.media.showOriginal());
 
     // Toolbar buttons
     this.toolbar.addEventListener('click', (e) => {
       const btn = e.target.closest('.sekai-viewer-btn');
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
 
       const action = btn.dataset.action;
       switch (action) {
@@ -169,7 +178,7 @@ class SekaiImageViewer {
     this.viewer.addEventListener('keydown', event => {
       this.resetIdle(event);
       if (event.key !== 'Tab') return;
-      const buttons = this.viewer.querySelectorAll('button');
+      const buttons = [...this.viewer.querySelectorAll('button')].filter(button => !button.hidden && !button.disabled);
       const first = buttons[0];
       const last = buttons[buttons.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -523,7 +532,7 @@ class SekaiImageViewer {
     });
   }
 
-  open(imageSrc, filename = '') {
+  open(imageSrc, filename = '', options = {}) {
     if (!this.isOpen) {
       this.previousFocus = document.activeElement;
       this.previousOverflow = document.body.style.overflow;
@@ -555,17 +564,14 @@ class SekaiImageViewer {
 
     // Load image
     this.image.alt = filename || '图片预览';
-    this.image.src = imageSrc;
-    this.image.onload = () => {
-      this.loading.style.display = 'none';
-      this.image.style.opacity = '1';
-    };
+    this.media.open(imageSrc, options);
   }
 
   close() {
     if (!this.isOpen) return;
     this.viewer.close();
     this.isOpen = false;
+    this.media.cancel();
     this.resetTouchState();
     this.viewer.classList.remove('active');
     this.viewer.classList.remove('ui-hidden');
@@ -594,7 +600,7 @@ class SekaiImageViewer {
       // :focus-visible can linger after Escape followed by a pointer reopen.
       const focused = document.activeElement;
       const controlFocused = this.keyboardActive && this.viewer.contains(focused) && focused.tagName === 'BUTTON';
-      if (this.isOpen && !this.isDragging && !controlFocused) {
+      if (this.isOpen && !this.isDragging && !controlFocused && !this.media.pending && !this.media.downloading && !this.media.error) {
         this.viewer.classList.add('ui-hidden');
       }
     }, this.idleDelay);
@@ -652,25 +658,7 @@ class SekaiImageViewer {
   }
 
   download() {
-    if (!this.currentImage) return;
-
-    const filename = this.filenameText.textContent || 'image.jpg';
-
-    // Try to download using fetch (works for same-origin or CORS-enabled images)
-    fetch(this.currentImage)
-      .then(res => res.blob())
-      .then(blob => {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(url);
-      })
-      .catch(() => {
-        // Fallback: open in new tab
-        window.open(this.currentImage, '_blank');
-      });
+    return this.media.download();
   }
 
   getFilenameFromUrl(url) {

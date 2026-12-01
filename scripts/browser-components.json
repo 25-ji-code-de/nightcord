@@ -1,4 +1,6 @@
 {
+  "file-upload-service.js": ["js/services/media-urls.js"],
+  "sekai-image-viewer.js": ["js/services/media-urls.js", "js/ui/image-viewer-media.js"],
   "ui-manager.js": [
     "js/services/message-policy.js",
     "js/ui/message-folds.js",
@@ -27,6 +29,7 @@
     "js/ui/navigation.js"
   ],
   "sekai-renderer.js": [
+    "js/services/media-urls.js",
     "js/renderer/resources.js",
     "js/renderer/parser.js",
     "js/renderer/text.js",

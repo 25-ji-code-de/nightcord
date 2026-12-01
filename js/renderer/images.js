@@ -142,10 +142,25 @@ class SekaiImageRenderer {
   renderSticker(url, isSingle) {
     const img = document.createElement('img');
     img.className = `sekai-sticker ${isSingle ? 'sekai-sticker-single' : 'sekai-sticker-inline'}`;
-    img.src = url;
+    img.src = sekaiMediaUrl(url, { resourceBaseUrl: this.renderer.resourceBaseUrl, width: 480 });
     img.alt = '[sticker]';
     img.title = 'Custom Sticker';
     img.loading = 'lazy';
+    img.tabIndex = 0;
+    img.setAttribute('role', 'button');
+    img.setAttribute('aria-label', '预览自定义表情');
+    img.setAttribute('aria-haspopup', 'dialog');
+    img.onclick = () => {
+      const resourceBaseUrl = this.renderer.resourceBaseUrl;
+      const preview = sekaiMediaUrl(url, { resourceBaseUrl });
+      if (window.sekaiImageViewer) window.sekaiImageViewer.open(preview, '自定义表情', { resourceBaseUrl });
+      else window.open(preview, '_blank', 'noopener,noreferrer');
+    };
+    img.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      img.click();
+    });
 
     img.onerror = () => {
         const replacement = document.createElement('span');
@@ -158,6 +173,9 @@ class SekaiImageRenderer {
   }
 
   renderImage(url, alt) {
+    const resourceBaseUrl = this.renderer.resourceBaseUrl;
+    const previewUrl = sekaiMediaUrl(url, { resourceBaseUrl, width: 960 });
+    const viewerUrl = sekaiMediaUrl(url, { resourceBaseUrl });
     const container = document.createElement('div');
     container.className = 'sekai-image-container';
     container.tabIndex = 0;
@@ -208,7 +226,7 @@ class SekaiImageRenderer {
       container.classList.remove('loading');
     };
     img.onerror = showError;
-    img.src = url;
+    img.src = previewUrl;
 
     // Open in full-screen image viewer (blocked while parent spoiler is unrevealed)
     img.onclick = (e) => {
@@ -220,10 +238,10 @@ class SekaiImageRenderer {
         return;
       }
       if (window.sekaiImageViewer) {
-        window.sekaiImageViewer.open(url, alt || '');
+        window.sekaiImageViewer.open(viewerUrl, alt || '', { resourceBaseUrl });
       } else {
         // Fallback if viewer not loaded
-        window.open(url, '_blank');
+        window.open(viewerUrl, '_blank', 'noopener,noreferrer');
       }
     };
 

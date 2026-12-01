@@ -6,12 +6,7 @@ import { readBrowserScript } from '../scripts/browser-source.mjs';
 
 import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 import vm from 'node:vm';
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 class SimpleEventTarget {
   constructor() {
@@ -114,7 +109,7 @@ function loadService(fetchImpl) {
     URL,
     window: {},
   };
-  vm.runInNewContext(readFileSync(join(root, 'file-upload-service.js'), 'utf8'), sandbox, {
+  vm.runInNewContext(readBrowserScript('file-upload-service.js'), sandbox, {
     filename: 'file-upload-service.js',
   });
   return sandbox.window.FileUploadService;
@@ -130,6 +125,23 @@ function jsonResponse(body, status = 200) {
 beforeEach(() => {
   FakeXMLHttpRequest.calls = [];
   FakeXMLHttpRequest.responses = [];
+});
+
+test('getBlob fetches original image and sticker bytes while keeping ordinary file URLs', async () => {
+  const requests = [];
+  const FileUploadService = loadService(async url => {
+    requests.push(url);
+    return new Response('original bytes', { headers: { 'Content-Type': 'image/heic' } });
+  });
+  const service = new FileUploadService({ resourceBaseUrl: 'https://media.example' });
+  const uuid = '11111111-1111-4111-8111-111111111111';
+  for (const [kind, path] of [['image', `images/${uuid}?download=1`],
+    ['sticker', `stickers/${uuid}?download=1`], ['file', `files/${uuid}`]]) {
+    const blob = await service.getBlob(uuid, kind);
+    assert.equal(requests.at(-1), `https://media.example/${path}`);
+    assert.equal(blob.type, 'image/heic');
+    assert.equal(await blob.text(), 'original bytes');
+  }
 });
 
 describe('FileUploadService upload endpoint selection', () => {

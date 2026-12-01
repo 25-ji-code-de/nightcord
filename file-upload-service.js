@@ -516,7 +516,7 @@ class FileUploadService {
   }
 
   download(key, saveAs, kind) {
-    const url = this.getFileUrl(key, kind);
+    const url = this.getOriginalFileUrl(key, kind);
     const a = document.createElement('a');
     a.href = url;
     if (saveAs) a.download = saveAs;
@@ -526,11 +526,15 @@ class FileUploadService {
   }
 
   getBlob(key, kind) {
-    const url = this.getFileUrl(key, kind);
+    const url = this.getOriginalFileUrl(key, kind);
     return fetch(url).then((res) => {
       if (!res.ok) throw new Error(`Failed to fetch file: ${res.status}`);
       return res.blob();
     });
+  }
+
+  getOriginalFileUrl(key, kind) {
+    return sekaiMediaUrl(this.getFileUrl(key, kind), { resourceBaseUrl: this.resourceBaseUrl, original: true });
   }
 
   static validateSize(file, maxSize) {

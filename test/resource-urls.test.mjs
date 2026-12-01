@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import { SekaiResources } from '../js/renderer/resources.js';
 import { SekaiParser } from '../js/renderer/parser.js';
 import { readBrowserScript } from '../scripts/browser-source.mjs';
+import { sekaiMediaUrl } from '../js/services/media-urls.js';
 
 const FileUploadService = new Function('window',
   readBrowserScript('file-upload-service.js') + '\nreturn window.FileUploadService;')({});
@@ -48,7 +49,7 @@ for (const [name, resolve] of [
   });
 }
 
-test('existing v1 and v2 image messages resolve to the original image without editing the message', () => {
+test('existing v1 and v2 image messages retain their resource identity without editing the message', () => {
   const parser = new SekaiParser();
   for (const id of variants.slice(1)) {
     for (const message of [`[img:${id}]`, `<$SEKAI:Image:w=3024;h=4032:${id}>`]) {
@@ -57,5 +58,29 @@ test('existing v1 and v2 image messages resolve to the original image without ed
       assert.equal(resources.resolveResource(token.data, 'image'), `${base}/images/${uuid}`);
       assert.equal(token.raw, message);
     }
+  }
+});
+
+test('storage image variants separate thumbnails, viewer previews and original downloads', () => {
+  for (const folder of ['images', 'stickers']) {
+    const source = `${base}/${folder}/${uuid}`;
+    assert.equal(sekaiMediaUrl(source, { width: 960 }), `${source}?preview=1&w=960`);
+    assert.equal(sekaiMediaUrl(source), `${source}?preview=1&w=1600`);
+    assert.equal(sekaiMediaUrl(`${source}?preview=1&w=480&format=png`, { original: true }), `${source}?download=1`);
+    assert.equal(sekaiMediaUrl(`${source}?download=1`), `${source}?download=1`);
+  }
+  assert.equal(uploads.getOriginalFileUrl(uuid, 'image'), `${base}/images/${uuid}?download=1`);
+  assert.equal(uploads.getOriginalFileUrl(uuid, 'sticker'), `${base}/stickers/${uuid}?download=1`);
+  assert.equal(uploads.getOriginalFileUrl(uuid, 'file'), `${base}/files/${uuid}`);
+});
+
+test('image variants respect the configured media host and leave external/legacy/file sources intact', () => {
+  const external = `https://cdn.example/images/${uuid}?signature=keep`;
+  assert.equal(sekaiMediaUrl(external), external);
+  assert.equal(sekaiMediaUrl(external, { resourceBaseUrl: 'https://cdn.example', original: true }), external + '&download=1');
+  for (const source of [`${base}/files/${uuid}`, `${base}/old/image.png?signature=keep`,
+    `https://r2.nightcord.de5.net.evil.test/images/${uuid}`, 'data:image/png;base64,aGVsbG8=', 'blob:https://app.test/id']) {
+    assert.equal(sekaiMediaUrl(source), source);
+    assert.equal(sekaiMediaUrl(source, { original: true }), source);
   }
 });

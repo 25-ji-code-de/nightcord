@@ -5,10 +5,10 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { readBrowserScript } from '../scripts/browser-source.mjs';
 
-const source = readFileSync(new URL('../sekai-image-viewer.js', import.meta.url), 'utf8');
+const source = readBrowserScript('sekai-image-viewer.js');
 
 class Element {
   constructor(tagName = 'DIV') {
@@ -27,6 +27,7 @@ class Element {
   appendChild() {}
   closest() { return null; }
   setAttribute() {}
+  removeAttribute() {}
   focus() {}
   showModal() { this.open = true; }
   close() { this.open = false; }
@@ -78,6 +79,7 @@ function createFixture() {
   const window = new Element();
   vm.runInNewContext(source, {
     window, document, URL, Date: ClockDate,
+    Image: class extends Element { set src(value) { this.onload?.(); } },
     setTimeout: () => 1,
     clearTimeout() {}
   });

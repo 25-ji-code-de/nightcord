@@ -17,6 +17,8 @@
       logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
       login: 'M15 5h4v14h-4M8 8l4 4-4 4M3 12h9',
       message: 'M21 15a3 3 0 0 1-3 3H7l-4 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9Z',
+      friends: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 8v6M17 11h6',
+      card: 'M3 5h18v14H3zM7 9h3v3H7zM14 9h3M14 13h3M7 16h10',
       chevron: 'm8 10 4 4 4-4',
     };
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -103,12 +105,12 @@
       element.setAttribute('aria-label', `查看 ${profile.displayName} 的资料`);
     }
 
-    open(snapshot, { fromMessage = false } = {}) {
+    open(snapshot, { fromMessage = false, resolved = false } = {}) {
       // Resolve on activation: old message triggers retain their original snapshot.
       // Only an exact identity match can supply current profile data.
       const current = snapshot.id && this.ui.roster.find(member => member.profile?.id === snapshot.id)?.profile;
       const known = !current && this.ui.storage?.getKnownProfile(snapshot.id);
-      const profile = current || known || snapshot;
+      const profile = resolved ? snapshot : current || known || snapshot;
       const historical = fromMessage && !current && !known;
       if (this.dialog) this.dialog.close();
       const previousFocus = document.activeElement;
@@ -166,7 +168,7 @@
       const badge = this.badge(profile);
       if (badge) title.appendChild(badge);
       heading.appendChild(title);
-      if (known) {
+      if (known && !resolved) {
         const context = document.createElement('p');
         context.className = 'profile-handle profile-cache-note';
         context.textContent = '最后已知资料';
@@ -199,7 +201,7 @@
       const disclosureLabel = document.createElement('span'); disclosureLabel.textContent = profile.authenticated ? '账号信息' : '访客身份';
       disclosure.append(disclosureLabel, actionIcon('chevron'));
       const identityContent = document.createElement('div'); identityContent.className = 'profile-identity-content';
-      const label = document.createElement('p'); label.className = 'profile-id-label'; label.textContent = profile.authenticated ? '唯一账号 ID' : '访客 ID';
+      const label = document.createElement('p'); label.className = 'profile-id-label'; label.textContent = profile.authenticated ? 'SEKAI ID' : '访客 ID';
       const identity = document.createElement('code'); identity.className = 'profile-id'; identity.textContent = profile.id || '未连接';
       identityContent.append(label, identity);
       details.append(disclosure, identityContent);
@@ -222,6 +224,10 @@
         return button;
       };
       if (own && profile.authenticated) {
+        if (this.ui.friendsView) actions.append(
+          action('分享我的个人资料卡', 'card', () => this.ui.friendsView.card.open(profile), 'profile-action--primary'),
+          action('我的好友 · 添加好友', 'friends', () => this.ui.friendsView.open()),
+        );
         const settings = document.createElement('a'); settings.className = 'profile-action profile-action--primary';
         const settingsLabel = document.createElement('span'); settingsLabel.textContent = '编辑 SEKAI Pass 资料';
         settings.append(actionIcon('edit'), settingsLabel);
@@ -241,8 +247,12 @@
           }, 'profile-action--quiet'),
         );
       }
-      if (!own && profile.authenticated && this.ui.currentUser?.authenticated && this.ui.directMessages?.mode !== 'off' && this.ui.directMessageView) {
+      if (!own && profile.authenticated && !resolved && this.ui.currentUser?.authenticated && this.ui.directMessages?.mode !== 'off' && this.ui.directMessageView) {
         actions.appendChild(action('发私信', 'message', () => this.ui.directMessageView.start(profile), 'profile-action--primary'));
+      }
+      let friendActions;
+      if (!own && profile.authenticated && this.ui.friendsView) {
+        friendActions = document.createElement('div'); friendActions.className = 'profile-friend-actions'; actions.append(friendActions);
       }
       if (actions.childElementCount) dialog.appendChild(actions);
       if (!own) {
@@ -271,6 +281,7 @@
       }, { once: true });
       document.body.appendChild(dialog);
       dialog.showModal();
+      if (friendActions) void this.ui.friendsView.profileActions(friendActions, profile, resolved);
     }
   }
 

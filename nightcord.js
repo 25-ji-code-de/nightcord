@@ -85,6 +85,9 @@ class Nightcord {
     this.directMessageView = new DirectMessageView(this.ui, this.directMessages);
     this.ui.directMessages = this.directMessages;
     this.ui.directMessageView = this.directMessageView;
+    this.friends = new FriendsManager({ eventBus: this.eventBus, hostname: config.hostname, getAccessToken: () => this.identity.getAccessToken() });
+    this.friendsView = new FriendsView(this.ui, this.friends);
+    this.ui.friendsView = this.friendsView;
     this.rooms = new RoomManager({ eventBus: this.eventBus, hostname: config.hostname, getAccessToken: () => this.identity.getAccessToken() });
     this.roomsView = new RoomsView(this.ui, this.rooms, { enter: () => this.chatRoom.leave(), official: id => this.joinRoom(id || 'nightcord-default') });
     this.voice = new VoiceManager({ eventBus: this.eventBus, chatRoom: this.chatRoom });
@@ -235,6 +238,7 @@ class Nightcord {
    * 销毁应用实例
    */
   destroy() {
+    this.friendsView.destroy(); this.friends.destroy();
     this.roleplayView.destroy();
     this.directMessageView.destroy();
     this.roomsView.destroy(); this.rooms.destroy();

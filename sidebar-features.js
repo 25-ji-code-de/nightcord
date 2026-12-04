@@ -144,6 +144,7 @@
 
     open(kind) {
       if (!TITLES[kind]) return;
+      this.ui.friendsView?.close(false);
       this.ui.readingPosition?.leave();
       this.ui.directMessageView?.close(false);
       this.ensurePanel();

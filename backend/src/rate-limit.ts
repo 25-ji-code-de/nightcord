@@ -2,6 +2,9 @@
 // Rolling windows, shared by all rooms using the same IP or verified guest ID.
 // Keep the longest window last; each log is bounded by that window's allowance.
 export const RATE_POLICIES = {
+  'social-read': [[60000, 120]],
+  'social-write': [[60000, 30]],
+  'social-request': [[3600000, 10], [86400000, 30]],
   connection: [[60000, 20]],
   'guest-session': [[60000, 12], [3600000, 120]],
   'guest-identity': [[60000, 3], [3600000, 20]],

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 import type { ChatEnv } from '../guest';
 import { corsHeaders } from '../guest';
+import { friendPeer } from '../social';
 import { account, authenticate, available, bearer, body, fail, mode, reply, roomKey, type Reply, type Snapshot } from './protocol';
 
 export async function dmRoute(request: Request, env: ChatEnv, origin: string): Promise<Response> {
@@ -29,7 +30,9 @@ export async function dmRoute(request: Request, env: ChatEnv, origin: string): P
       const peerId = account(input.peerId);
       const id = await roomKey(user.id, peerId);
       let peer;
-      if (input.sourceType === 'managed') {
+      if (input.sourceType === 'friend') {
+        peer = await friendPeer(env, user.id, peerId);
+      } else if (input.sourceType === 'managed') {
         if (typeof input.sourceRoom !== 'string' || !/^r_[a-f0-9]{32}$/.test(input.sourceRoom)) return fail('invalid_room');
         peer = await env.MANAGED_ROOMS.getByName(input.sourceRoom).directPeer(user.id, peerId);
       } else {

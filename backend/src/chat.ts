@@ -11,6 +11,7 @@ import { configuration, readJson, record, VoiceError } from './voice/protocol';
 import { roomsRoute } from './rooms/routes';
 export { ManagedRoom } from './rooms/room';
 import { dmRoute } from './dm/routes';
+import { socialRoute } from './social';
 import { pushRoute } from './push';
 import { RoomPush, pushDeviceKey, type RoomPushPreferences } from './room-push';
 import { reply } from './messaging/protocol';
@@ -77,6 +78,7 @@ export default {
     if (url.pathname.startsWith('/api/push/')) return pushRoute(request, env, origin);
     if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/') || url.pathname === '/api/me/rooms') return roomsRoute(request, env, origin);
     if (url.pathname.startsWith('/api/dm/')) return dmRoute(request, env, origin);
+    if (url.pathname.startsWith('/api/social/')) return socialRoute(request, env, origin);
     const voiceRoute = /^\/api\/room\/([a-z0-9-]{1,32}|[0-9a-f]{64})\/voice\/([a-z/]+)$/.exec(url.pathname);
     if (voiceRoute) {
       const headers = { ...corsHeaders(origin), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' };

@@ -35,6 +35,7 @@ class PushNotifications {
         // Only reuse a tab already in that room; another room may contain a draft.
         if (this.app.ui?.currentRoom === room && !this.app.ui.elements?.main?.classList.contains('dm-view')) {
           this.app.ui.sidebarFeatures?.close?.();
+          this.app.ui.friendsView?.close(false);
           this.app.ui.elements?.chatlog?.scrollTo?.({ top: this.app.ui.elements.chatlog.scrollHeight });
           event.ports?.[0]?.postMessage({ ok: true });
         } else event.ports?.[0]?.postMessage({ ok: false });

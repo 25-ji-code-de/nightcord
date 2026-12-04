@@ -29,6 +29,7 @@ Copyright (C) 2025 The 25-ji-code-de Team
   <link rel="stylesheet" href="/vendor/sekai-design/modal.css">
   <link rel="stylesheet" href="/css/palettes.css">
   <link rel="stylesheet" href="/css/app-shell/profile.css">
+  <link rel="stylesheet" href="/css/friends.css">
   <link rel="stylesheet" href="/css/app-shell/layout.css">
   <link rel="stylesheet" href="/css/app-shell/messages.css">
   <link rel="stylesheet" href="/css/app-shell/autocomplete.css">
@@ -118,6 +119,10 @@ Copyright (C) 2025 The 25-ji-code-de Team
           <button type="button" class="navigation-item" id="navigation-search" aria-label="搜索" aria-controls="sidebar-tools">
             <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-navigation-icon="search"><circle cx="13.5" cy="13.5" r="11.2"/><path d="m21.65 21.65 7.05 7.05"/></svg>
             <span class="navigation-tooltip" aria-hidden="true">搜索</span>
+          </button>
+          <button type="button" class="navigation-item" id="navigation-friends" aria-label="好友" aria-controls="friends-page">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="10" r="5"/><path d="M2.5 28v-3a8 8 0 0 1 8-8h3a8 8 0 0 1 8 8v3M22 5a5 5 0 0 1 0 10M25 18a7 7 0 0 1 4.5 6.5V28"/></svg>
+            <span class="navigation-tooltip" aria-hidden="true">好友</span>
           </button>
           <button type="button" class="navigation-item" id="navigation-dm" aria-label="私信" aria-controls="direct-messages">
             <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-navigation-icon="plane"><path d="m2.8 2.8 26.4 8.8-11 6.6-6.6 11Z"/><path d="m2.8 2.8 15.4 15.4"/></svg>
@@ -804,6 +809,9 @@ document.addEventListener('DOMContentLoaded', () => {
   <script src="/js/ui/voice-sounds.js"></script>
   <script src="/js/services/direct-messages.js"></script>
   <script src="/js/ui/direct-messages.js"></script>
+  <script src="/js/services/friends.js"></script>
+  <script src="/js/ui/profile-card.js"></script>
+  <script src="/js/ui/friends.js"></script>
   <script src="/js/app/room-destination.js"></script>
   <script src="/js/network/managed-room-session.js"></script>
   <script src="/js/services/rooms.js"></script>

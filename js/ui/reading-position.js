@@ -69,7 +69,7 @@ class ChatReadingPosition {
   }
   visible() {
     const { main, chatlog } = this.ui.elements;
-    return !!chatlog.getClientRects().length && !main.matches('.tool-view, .dm-view, .rooms-view') && !main.inert;
+    return !!chatlog.getClientRects().length && !main.matches('.tool-view, .dm-view, .rooms-view, .friends-view') && !main.inert;
   }
   checkpoint() {
     this.capture(); this.save(); clearTimeout(this.captureTimer);

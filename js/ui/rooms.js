@@ -37,13 +37,13 @@ class RoomsView {
       }
     });
     this.navigation = event => {
-      const target = event.target.closest('#navigation-rooms, #navigation-chat, #navigation-channel, #navigation-dm, #navigation-search, #navigation-inbox, #navigation-tasks, #navigation-help, #navigation-mentions, #navigation-members');
+      const target = event.target.closest('#navigation-rooms, #navigation-friends, #navigation-chat, #navigation-channel, #navigation-dm, #navigation-search, #navigation-inbox, #navigation-tasks, #navigation-help, #navigation-mentions, #navigation-members');
       if (!target) return;
       const admin = this.settings.admin;
       if (!this.panel.hidden && (admin.pending || admin.dirty?.())) {
         event.preventDefault(); event.stopImmediatePropagation(); admin.guard(() => target.click()); return;
       }
-      if (target.id === 'navigation-rooms') return;
+      if (target.id === 'navigation-rooms' || target.id === 'navigation-friends') return;
       if (ui.managedChat && manager.room) {
         if (target.id === 'navigation-dm') return;
         if (!this.panel.hidden) this.renderRoom();
@@ -111,6 +111,7 @@ class RoomsView {
     try { return await action(); } catch (error) { if (gen === this.manager.generation && revision === this.viewRevision && error.name !== 'AbortError') { this.error.textContent = error.message; if (this.panel.hidden) this.ui.setConnectionStatus(error.message); } }
   }
   open() {
+    this.ui.friendsView?.close(false);
     this.ui.readingPosition?.leave();
     this.ui.directMessageView?.close(false); this.ui.sidebarFeatures?.close(false); this.ui.closeMentionPicker?.({ restoreFocus: false }); this.ui.closeNavigationDrawer?.();
     this.ui.elements.main.classList.add('rooms-view'); this.panel.hidden = false; this.nav?.setAttribute('aria-current', 'page');
@@ -210,7 +211,7 @@ class RoomsView {
     this.panel.hidden = true; this.ui.elements.main.classList.remove('rooms-view');
     this.ui.readingPosition?.rendered();
     this.nav?.removeAttribute('aria-current');
-    if (!this.ui.elements.main.matches('.tool-view, .dm-view')) document.querySelector('#navigation-chat')?.setAttribute('aria-current', 'page');
+    if (!this.ui.elements.main.matches('.tool-view, .dm-view, .friends-view')) document.querySelector('#navigation-chat')?.setAttribute('aria-current', 'page');
     this.input = this.ui.elements.chatInput;
   }
   details() { this.settings.details(); }

@@ -43,7 +43,7 @@ class ChatAlerts {
   viewing() {
     return !document.hidden && document.hasFocus() && this.ui.isAtBottom
       && !this.ui.elements.main?.classList.contains('tool-view')
-      && !this.ui.elements.main?.classList.contains('dm-view') && !document.querySelector('dialog[open]');
+      && !this.ui.elements.main?.classList.contains('dm-view') && !this.ui.elements.main?.classList.contains('friends-view') && !document.querySelector('dialog[open]');
   }
   reasons(message, lookup) {
     return this.classifier.classify(message, this.ui.currentUser,

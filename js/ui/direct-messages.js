@@ -209,6 +209,7 @@ class DirectMessageView {
     this.renderList(); this.renderThread(); (filter === 'all' ? this.title : this.listTitle).focus();
   }
   open(id) {
+    this.ui.friendsView?.close(false);
     this.ui.readingPosition?.leave();
     this.changeView(); this.dismissToast();
     if (this.panel.hidden) { this.returnFocus = document.activeElement; this.scrollTop = this.ui.elements.chatlog.scrollTop; }
@@ -239,11 +240,11 @@ class DirectMessageView {
       focus?.focus();
     }
   }
-  async start(peer) {
+  async start(peer, sourceType) {
     this.open(); this.status.textContent = '正在打开会话…';
     const current = this.currentView();
     const conversation = [...this.manager.conversations.values()].find(item => item.peer.id === peer.id)
-      || await this.attempt(() => this.manager.create(peer.id, this.ui.currentRoom, this.ui.managedChat ? 'managed' : undefined));
+      || await this.attempt(() => this.manager.create(peer.id, this.ui.currentRoom, sourceType || (this.ui.managedChat ? 'managed' : undefined)));
     if (!current()) return;
     if (conversation) { this.filter = conversation.hidden ? 'hidden' : 'all'; this.select(conversation.id); }
     this.render();

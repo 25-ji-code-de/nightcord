@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.main.friends-view > :not(.friends-panel) { display: none !important; }
+/* A room administration page can stay mounted while friends is in front. */
+.main.friends-view > section.friends-panel { display: flex !important; }
+.friends-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: rgb(var(--nc-text)); background: rgb(var(--nc-canvas)); }
+.friends-panel[hidden], .friends-panel [hidden] { display: none !important; }
+.friends-header { display: flex; align-items: center; flex: 0 0 var(--sekai-bar-height); gap: 12px; box-sizing: border-box; padding: 0 24px; border-bottom: 1px solid rgb(var(--nc-divider)); background: rgb(var(--nc-header) / var(--nc-header-alpha)); }
+.friends-header > svg { width: 20px; height: 20px; color: rgb(var(--nc-icon)); flex-shrink: 0; }
+.friends-header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+.friends-header h1:focus { outline: none; }
+.friends-header .friends-share { margin-left: auto; min-height: 36px; padding-block: 6px; font-size: 13px; }
+.friends-back { min-height: 44px; margin-left: auto; padding: 8px; border: 0; background: transparent; color: rgb(var(--nc-text-muted)); font: inherit; font-size: 13px; cursor: pointer; }
+.friends-share:not([hidden]) + .friends-back { margin-left: 0; }
+.friends-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(var(--nc-composer)) transparent; }
+.friends-content { width: 100%; max-width: 1104px; box-sizing: border-box; margin: 0 auto; padding: 36px 40px calc(40px + env(safe-area-inset-bottom, 0px)); }
+.friends-intro { margin-bottom: 28px; }
+.friends-intro h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.5; font-weight: 600; }
+.friends-intro p { margin: 0; }
+.friends-panel .social-tabs { gap: 28px; margin-bottom: 24px; padding: 0; border-bottom: 1px solid rgb(var(--nc-line) / .12); }
+.friends-panel .social-tabs button { position: relative; flex: none; min-height: 48px; padding: 10px 0; border: 0; border-radius: 0; background: transparent; color: rgb(var(--nc-text-muted)); }
+.friends-panel .social-tabs [aria-pressed="true"] { color: rgb(var(--nc-text)); font-weight: 600; }
+.friends-panel .social-tabs [aria-pressed="true"]::after { content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: rgb(var(--nc-accent)); }
+.friends-panel .social-search { max-width: 680px; }
+.friends-panel .social-input { background: rgb(var(--nc-input)); color: rgb(var(--nc-text)); border-color: rgb(var(--nc-line) / .12); }
+.friends-panel .social-results { gap: 0; }
+.friends-panel .social-person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 24px; padding: 22px 4px; border: 0; border-bottom: 1px solid rgb(var(--nc-line) / .12); border-radius: 0; background: transparent; }
+.friends-panel .social-person-actions { justify-content: flex-end; max-width: 340px; margin-top: 0; }
+.friends-panel .social-person-actions > .social-muted { text-align: right; }
+.friends-panel .social-empty { padding: 40px 0; }
+.friends-panel :is(button, input):focus-visible { outline: 2px solid rgb(var(--nc-accent)); outline-offset: 3px; }
+.friends-panel .social-muted, .friends-panel .social-status, .friends-panel .social-id { color: rgb(var(--nc-text-muted)); }
+.friends-panel .social-status { margin: 20px 0 0; }
+@media (min-width: 769px) {
+  .chat-root:has(.friends-view) > .sidebar:not(.show) { width: var(--navigation-width); grid-template-columns: var(--navigation-width); }
+  .chat-root:has(.friends-view) > .sidebar:not(.show) > :not(.navigation-rail) { display: none; }
+}
+@media (max-width: 768px) {
+  .friends-header { padding-inline: 12px; gap: 8px; }
+  .friends-header > svg { display: none; }
+  .friends-content { padding: 24px 20px calc(32px + env(safe-area-inset-bottom, 0px)); }
+  .friends-intro h2 { font-size: 22px; }
+  .friends-panel .social-tabs { gap: 24px; }
+  .friends-panel .social-person { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .friends-panel .social-person-actions { justify-content: flex-start; max-width: none; }
+  .friends-panel .social-person-actions > .social-muted { text-align: left; }
+}
+.social-dialog { max-width: 600px; padding: 24px; }
+.social-header, .social-intro, .social-tabs, .social-search-line, .social-person-info, .profile-card-actions { display: flex; align-items: center; gap: 12px; }
+.social-header { justify-content: space-between; margin-bottom: 12px; }
+.social-dialog h2 { font-size: 22px; }
+.social-close { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: rgb(var(--sekai-fg-muted)); font: inherit; font-size: 28px; cursor: pointer; border-radius: var(--sekai-radius-lg); }
+.social-close:hover { background: var(--sekai-tint-hover); }
+.social-intro { justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+.social-muted, .social-status, .social-action-status { color: rgb(var(--sekai-fg-muted)); font-size: 14px; line-height: 1.6; }
+.social-intro p { margin: 0; }
+.social-status { min-height: 24px; margin: 16px 0; overflow-wrap: anywhere; }
+.social-button { min-height: 44px; border: var(--sekai-hairline); border-radius: var(--sekai-radius-lg); padding: 8px 14px; background: var(--sekai-tint-hover); color: rgb(var(--sekai-fg)); font: inherit; font-size: 14px; cursor: pointer; touch-action: manipulation; transition: background var(--sekai-dur-fast); }
+.social-button:hover { background: var(--sekai-tint-active); }
+.social-button--primary, .social-tabs [aria-pressed="true"] { background: rgb(var(--sekai-accent) / .18); border-color: rgb(var(--sekai-accent) / .6); }
+.social-button:disabled { opacity: .55; cursor: wait; }
+.social-dialog :is(button, input):focus-visible { outline: 2px solid rgb(var(--sekai-accent)); outline-offset: 3px; }
+.social-tabs { gap: 8px; padding-bottom: 20px; }
+.social-tabs button { flex: 1; }
+.social-search { display: grid; gap: 8px; font-size: 14px; }
+.social-search-line input { flex: 1; }
+.social-input { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 10px 12px; border: var(--sekai-hairline); border-radius: var(--sekai-radius-lg); background: rgb(var(--sekai-surface-sunken)); color: rgb(var(--sekai-fg)); font: inherit; font-size: 16px; }
+.social-input::placeholder { color: rgb(var(--sekai-fg-muted)); }
+.social-results { display: grid; gap: 12px; }
+.social-person { padding: 16px; border: var(--sekai-hairline); border-radius: var(--sekai-radius-xl); background: rgb(var(--sekai-surface-sunken) / .35); }
+.social-person-info { width: 100%; text-align: left; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.social-person .social-avatar { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; flex: 0 0 48px; background: rgb(var(--sekai-accent) / .25); color: rgb(var(--sekai-fg)); overflow: hidden; }
+.social-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.social-person-text { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.social-person-text strong { font-size: 16px; }
+.social-id { color: rgb(var(--sekai-fg-muted)); font-size: 12px; overflow-wrap: anywhere; }
+.social-person-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.social-person-actions > .social-muted { flex-basis: 100%; }
+.social-action-status { flex-basis: 100%; margin: 0; }
+.social-action-status:empty { display: none; }
+.social-empty { line-height: 1.8; color: rgb(var(--sekai-fg-muted)); padding: 24px 0; }
+.profile-friend-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.profile-friend-actions > .social-muted { flex-basis: 100%; }
+.profile-card-dialog { max-width: 480px; }
+.profile-card-preview img { display: block; width: 100%; height: auto; border-radius: var(--sekai-radius-lg); }
+.profile-card-actions { flex-wrap: wrap; margin-top: 16px; }
+.profile-card-actions button { flex: 1 0 auto; white-space: nowrap; }
+.profile-card-dialog label { display: block; margin-bottom: 8px; }
+@media (max-width: 480px) {
+  .social-dialog { padding: 16px; width: calc(100% - 20px); max-height: calc(100dvh - 24px); }
+  .social-tabs { gap: 6px; }
+  .social-tabs button { padding-inline: 8px; }
+  .social-person { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .social-button { transition: none; } }

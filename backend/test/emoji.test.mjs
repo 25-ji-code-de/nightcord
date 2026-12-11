@@ -76,7 +76,11 @@ test('Unicode emoji rendering and native copying', { timeout: 30_000 }, async t 
     assert.equal(await page.locator('#message code').textContent(), '😂 :joy:');
     assert.equal(await page.locator('#message a').textContent(), 'https://example.com/😂');
     assert.equal(await page.locator('#message .sekai-spoiler').textContent(), '😂 :joy:');
-    assert.equal(await page.locator('#message .nightcord-emoji').count(), 1);
+    assert.equal(await page.locator('#message .sekai-spoiler .nightcord-emoji').count(), 2);
+    assert.equal(await page.locator('#message .sekai-spoiler .nightcord-emoji').first().evaluate(el => getComputedStyle(el).visibility), 'hidden');
+    await page.locator('#message .sekai-spoiler').click();
+    assert.equal(await page.locator('#message .sekai-spoiler .nightcord-emoji').first().evaluate(el => getComputedStyle(el).visibility), 'visible');
+    assert.equal(await page.locator('#message .nightcord-emoji').count(), 3);
   });
 
   await t.test('failed images fall back to their original source text', async () => {

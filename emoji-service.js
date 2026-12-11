@@ -7,7 +7,7 @@
   const SHORTCODE_RE = /:([\p{L}\p{N}_+-]+):/gu;
   const UNICODE_EMOJI_RE = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u;
   const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  const SKIP_SELECTOR = 'code, pre, a, .sekai-spoiler, .nightcord-emoji';
+  const SKIP_SELECTOR = 'code, pre, a, .nightcord-emoji';
   const normalizeUnicode = text => text.replace(/\ufe0f/g, '');
 
   class EmojiService {

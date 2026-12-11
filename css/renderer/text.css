@@ -179,6 +179,12 @@
   visibility: hidden;
 }
 
+/* Emoji remain rendered inside spoilers for accessibility and native copying,
+   but their visible image is masked until the spoiler is revealed. */
+.sekai-spoiler:not(.revealed) .nightcord-emoji {
+  visibility: hidden;
+}
+
 .sekai-spoiler.revealed {
   /* "Dug out" / Contextual feel: Texture vanishes, text remains */
   background: rgb(var(--sekai-accent) / 0.15);

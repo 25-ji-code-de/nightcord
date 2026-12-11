@@ -37,8 +37,13 @@ class SekaiTextRenderer {
     // Remove newline after blockquote to prevent double spacing with <br>
     html = html.replace(/<\/blockquote>\n/g, '</blockquote>');
 
-    // Code blocks (` code `) - handled first to avoid other parsing inside
-    html = html.replace(/`([^`]+)`/g, '<code class="sekai-code-inline">$1</code>');
+    // Inline code is opaque to the passes below: a marker inside a code span can
+    // never pair with a marker outside it, and code keeps its literal text.
+    const codeSpans = [];
+    html = html.replace(/`([^`]+)`/g, (_, code) => {
+      codeSpans.push(`<code class="sekai-code-inline">${code}</code>`);
+      return `${codeSpans.length - 1}`;
+    });
 
     // Bold (**text**)
     html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
@@ -51,6 +56,9 @@ class SekaiTextRenderer {
 
     // Spoiler (||text||) — no inline onclick (event delegation below)
     html = html.replace(/\|\|(.*?)\|\|/g, '<span class="sekai-spoiler" tabindex="0" role="button" aria-label="Spoiler">$1</span>');
+
+    // Put the code spans back before the URL pass reads their contents.
+    html = html.replace(/(\d+)/g, (match, index) => codeSpans[Number(index)] ?? match);
 
     // Links (Simple URL detection). A URL inside a spoiler stays plain text: an
     // anchor there would put the address in the status bar and the context menu,

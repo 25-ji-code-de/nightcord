@@ -232,6 +232,30 @@ test('text tools insert into the draft and round-trip through the message render
   assert.deepEqual(spoilerLink.before, { inside: 0, text: '看 https://secret.example/x 这个', outside: ['https://example.com/open'] });
   assert.deepEqual(spoilerLink.after, spoilerLink.before);
 
+  // A marker inside inline code never pairs with one outside it, and the
+  // derived preview keeps showing what the message still shows.
+  const codePairing = await page.evaluate(() => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const read = (text) => {
+      host.replaceChildren(ui.sekaiRenderer.render(text));
+      return {
+        code: [...host.querySelectorAll('.sekai-code-inline')].map(node => node.textContent),
+        strong: [...host.querySelectorAll('strong')].map(node => node.textContent),
+        spoilers: [...host.querySelectorAll('.sekai-spoiler')].map(node => node.textContent),
+        preview: ui.maskSpoilers(text),
+      };
+    };
+    const marker = read('`a || b` 然后 ||剧透||');
+    const emphasis = read('`**粗** *斜* ~~删~~` 和 **粗**');
+    host.remove();
+    return { marker, emphasis };
+  });
+  assert.deepEqual(codePairing.marker,
+    { code: ['a || b'], strong: [], spoilers: ['剧透'], preview: '`a || b` 然后 [剧透内容]' });
+  assert.deepEqual(codePairing.emphasis,
+    { code: ['**粗** *斜* ~~删~~'], strong: ['粗'], spoilers: [], preview: '`**粗** *斜* ~~删~~` 和 **粗**' });
+
   const codeInk = await page.evaluate(() => {
     const host = document.createElement('div');
     host.appendChild(ui.sekaiRenderer.render('||`隐藏代码`||'));

@@ -101,6 +101,12 @@ test('notification routing, lifetime and responsive interaction', { timeout: 120
     const quote = await page.evaluate(() => ui.lookupReplyMeta(40).preview);
     assert.match(quote, /剧透内容/);
     assert.doesNotMatch(quote, /不要提前看|secret/, 'reply quotes must not reveal spoilers either');
+    await page.evaluate(() => ui.addChatMessage('奏', '`a || b` 然后 ||不要提前看||', 41, undefined, undefined, peer));
+    await page.waitForFunction(() => ui.lookupReplyMeta(41));
+    const codeQuote = await page.evaluate(() => ui.lookupReplyMeta(41).preview);
+    assert.match(codeQuote, /a \|\| b/, 'inline code keeps its bars, so the caller has to see them too');
+    assert.match(codeQuote, /\[剧透内容\]/);
+    assert.doesNotMatch(codeQuote, /不要提前看/);
     await page.evaluate(() => ui.clearNotices());
     await page.locator('#navigation-tasks').click();
     await page.evaluate(() => {

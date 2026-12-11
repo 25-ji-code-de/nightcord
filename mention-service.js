@@ -11,11 +11,15 @@
     }
 
     /**
-     * 行内剧透 `||…||`，与文本渲染器同一规则：只认闭合、不跨行。
+     * 行内剧透 `||…||`，与文本渲染器同一规则：只认闭合、不跨行，行内代码里的
+     * 竖线不参与配对。
      * 预览必须先遮住再交给纯文本化，否则 Format 的 payload（含 base64）会被解码出来。
      */
     static maskInlineSpoilers(text, placeholder = NightcordMentions.SPOILER_PLACEHOLDER) {
-      return String(text == null ? '' : text).replace(/\|\|(.*?)\|\|/g, placeholder);
+      return String(text == null ? '' : text)
+        .split(/(`[^`\n]*`)/g)
+        .map((part, index) => index % 2 ? part : part.replace(/\|\|(.*?)\|\|/g, placeholder))
+        .join('');
     }
 
     /** Format / Image 等带 spoiler 描述的结构化 token。 */

@@ -195,6 +195,17 @@ test('sidebar tools use real chat state and preserve scoped preferences', { time
     if (process.env.NIGHTCORD_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.NIGHTCORD_SCREENSHOT_DIR}/sidebar-search.png` });
   });
 
+  await t.test('search previews mask spoilers without leaking encoded payloads', async t => {
+    const { page } = await fixture(t);
+    await page.evaluate(() => {
+      ui.addChatMessage(peer.displayName, '公开 ||不要提前看|| <$SEKAI:Format:spoiler=true;enc=base64:c2VjcmV0>', Date.now(), undefined, undefined, peer);
+    });
+    await page.locator('#navigation-search').click();
+    const preview = await page.locator('#sidebar-tools .tool-message-preview').first().textContent();
+    assert.match(preview, /剧透内容/);
+    assert.doesNotMatch(preview, /不要提前看|secret/);
+  });
+
   await t.test('help topics start collapsed, search opens matches and cross-references reveal the destination', async t => {
     const { page } = await fixture(t);
     await page.locator('#messageInput').fill('draft while reading help');

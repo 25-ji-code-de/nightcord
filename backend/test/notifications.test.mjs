@@ -96,6 +96,11 @@ test('notification routing, lifetime and responsive interaction', { timeout: 120
       assert.match(preview, /剧透内容/);
       assert.doesNotMatch(preview, /不要提前看|secret/);
     }
+    await page.evaluate(() => ui.addChatMessage('奏', '公开 ||不要提前看|| <$SEKAI:Format:spoiler=true;enc=base64:c2VjcmV0>', 40, undefined, undefined, peer));
+    await page.waitForFunction(() => ui.lookupReplyMeta(40));
+    const quote = await page.evaluate(() => ui.lookupReplyMeta(40).preview);
+    assert.match(quote, /剧透内容/);
+    assert.doesNotMatch(quote, /不要提前看|secret/, 'reply quotes must not reveal spoilers either');
     await page.evaluate(() => ui.clearNotices());
     await page.locator('#navigation-tasks').click();
     await page.evaluate(() => {

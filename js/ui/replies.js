@@ -13,7 +13,7 @@ class ReplyView {
     const key = Number(ts) || ts;
     const meta = this.ui.messageMeta.get(key) || this.ui.messageMeta.get(String(ts));
     if (!meta) return null;
-    const plain = this.extractPlainTextForReply(meta.text || '');
+    const plain = this.extractPlainTextForReply(this.ui.maskSpoilers(meta.text || ''));
     const preview = plain.length > 50 ? plain.substring(0, 50) + '...' : plain;
     return {
       name: meta.user || '',

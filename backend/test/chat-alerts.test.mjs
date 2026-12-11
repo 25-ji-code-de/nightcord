@@ -151,7 +151,7 @@ test('chat notifications, preferences, presence and multiple tabs', { timeout: 1
     assert.equal(await page.locator('.chat-alert-title').textContent(), '瑞希');
     assert.equal(await page.locator('.chat-alert-avatar').textContent(), '瑞');
     assert.match(await page.locator('.chat-alert-footer').textContent(), /2 条/);
-    assert.match(await page.locator('.chat-alert-summary').textContent(), /隐藏内容/);
+    assert.match(await page.locator('.chat-alert-summary').textContent(), /剧透内容/);
     assert.doesNotMatch(await page.locator('.chat-alert-summary').textContent(), /不要提前看|隐藏的文字/);
     await page.evaluate(() => {
       window.readWrites = 0;
@@ -163,6 +163,13 @@ test('chat notifications, preferences, presence and multiple tabs', { timeout: 1
     assert.equal(await page.evaluate(() => document.activeElement.dataset.timestamp), '101');
     assert.equal(await page.evaluate(() => readWrites), 0, 'ordinary messages never create inbox read markers');
     assert.equal(await page.locator('.chat-alert').count(), 0);
+    await page.evaluate(() => {
+      ui.alerts.preferences.save(p => { p.messageNotice = 'always'; });
+      incoming('在 JS 里 a || b 是逻辑或 <$SEKAI:Format:spoiler=no:可见文字>', 102);
+    });
+    const summary = await page.locator('.chat-alert-summary').textContent();
+    assert.match(summary, /a \|\| b/, 'an unpaired || is visible in the message, so it stays in the preview');
+    assert.match(summary, /可见文字/, 'spoiler=no is not hidden by the renderer, so the preview shows it too');
   });
 
   await t.test('ordinary notice modes respect attention and give priority to existing mentions', async t => {

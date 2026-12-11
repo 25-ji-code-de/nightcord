@@ -444,6 +444,13 @@ class UIManager {
 
   extractPlainTextForReply(...args) { return this.replies.extractPlainTextForReply(...args); }
 
+  /** 用占位符遮住剧透内容；没有提及服务时退回行内遮罩。 */
+  maskSpoilers(text) {
+    if (this.mentions) return this.mentions.maskSpoilers(text);
+    return typeof NightcordMentions !== 'undefined'
+      ? NightcordMentions.maskInlineSpoilers(text) : String(text == null ? '' : text);
+  }
+
   formatDate(...args) { return this.messageView.formatDate(...args); }
 
   setupMobileMenu(...args) { return this.navigation.setupMobileMenu(...args); }

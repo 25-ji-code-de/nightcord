@@ -24,7 +24,7 @@ test('message folding preserves content, chronology, keyboard controls and reply
       <div id="online-users"></div><div id="voice-users"></div><div id="offline-users"></div>` }));
     await page.goto('http://nightcord-folding.test/');
     for (const file of ['purify.js', 'sekai-escape.js', 'performance-optimizer.js', 'event-bus.js', 'ai-config.js',
-      'storage-manager.js', 'file-upload-service.js', 'sekai-renderer.js', 'user-profile.js', 'ui-manager.js']) {
+      'storage-manager.js', 'file-upload-service.js', 'sekai-renderer.js', 'mention-service.js', 'user-profile.js', 'ui-manager.js']) {
       if (!optimizer && file === 'performance-optimizer.js') continue;
       await page.addScriptTag({ content: readBrowserScript(file) });
     }
@@ -58,6 +58,17 @@ test('message folding preserves content, chronology, keyboard controls and reply
     assert.equal(await page.locator('.message[data-timestamp="1700000003000"] details').getAttribute('open'), '');
     await page.evaluate(async () => { ui.currentRoom = 'other-room'; ui.messages = ui.messages.map(message => ({ ...message })); ui.renderMessages(); await done(); });
     assert.equal(await page.locator('.message-fold[open]').count(), 0);
+  });
+
+  await t.test('fold summaries mask spoilers', async t => {
+    const page = await fixture(t, 600);
+    await page.evaluate(async () => {
+      ui.messages = [row('公开 ||不要提前看|| <$SEKAI:Format:spoiler=true:隐藏的文字> ' + '正常的长消息'.repeat(35), 0)];
+      ui.renderMessages(); await done();
+    });
+    const preview = await page.locator('.message-fold-preview').first().textContent();
+    assert.match(preview, /剧透内容/);
+    assert.doesNotMatch(preview, /不要提前看|隐藏的文字/);
   });
 
   await t.test('immediate redraws retain expansion and collapse before native toggle events run', async t => {

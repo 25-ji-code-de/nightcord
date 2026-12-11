@@ -3,8 +3,36 @@
   'use strict';
 
   class NightcordMentions {
+    /** 预览里替代剧透内容的统一文案。 */
+    static SPOILER_PLACEHOLDER = '[剧透内容]';
+
     constructor(renderer) {
       this.renderer = renderer;
+    }
+
+    /**
+     * 行内剧透 `||…||`，与文本渲染器同一规则：只认闭合、不跨行。
+     * 预览必须先遮住再交给纯文本化，否则 Format 的 payload（含 base64）会被解码出来。
+     */
+    static maskInlineSpoilers(text, placeholder = NightcordMentions.SPOILER_PLACEHOLDER) {
+      return String(text == null ? '' : text).replace(/\|\|(.*?)\|\|/g, placeholder);
+    }
+
+    /** Format / Image 等带 spoiler 描述的结构化 token。 */
+    isSpoiler(part) {
+      return part?.type === 'sekai'
+        && !!this.renderer?._descBool(part.desc || {}, 'spoiler', false);
+    }
+
+    /**
+     * 用占位符换掉剧透内容（行内与结构化），其余 token 保留原文。
+     * 调用方之后再按自己的方式纯文本化或摘要；必须先遮后解码。
+     */
+    maskSpoilers(text) {
+      return this.parts(text).map(part => {
+        if (part.type === 'text') return NightcordMentions.maskInlineSpoilers(part.content);
+        return this.isSpoiler(part) ? NightcordMentions.SPOILER_PLACEHOLDER : part.raw || '';
+      }).join('');
     }
 
     parts(text) {

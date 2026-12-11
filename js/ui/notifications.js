@@ -324,11 +324,7 @@ class ChatNotifications {
    */
   _preview(message) {
     if (!message) return '';
-    const parts = this.ui.mentions?.parts(String(message));
-    const source = (parts ? parts.map(part => {
-      if (part.type === 'sekai' && this.ui.sekaiRenderer?._descBool(part.desc || {}, 'spoiler', false)) return '[剧透内容]';
-      return part.raw || part.content || '';
-    }).join('') : String(message)).replace(/\|\|(.*?)\|\|/g, '[剧透内容]');
+    const source = this.ui.maskSpoilers(String(message));
     let text = '';
     try {
       text = this.ui.extractPlainTextForReply(source);

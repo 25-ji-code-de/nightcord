@@ -77,7 +77,7 @@ class MessageFoldView {
     const summary = document.createElement('summary');
     const label = document.createElement('span');
     const preview = document.createElement('span'); preview.className = 'message-fold-preview';
-    preview.textContent = [...MessagePolicy.segmenter.segment(MessagePolicy.body(message.text).replace(/\s+/g, ' '))]
+    preview.textContent = [...MessagePolicy.segmenter.segment(MessagePolicy.body(this.ui.maskSpoilers(message.text)).replace(/\s+/g, ' '))]
       .slice(0, 60).map(part => part.segment).join('');
     details.open = this.openMessages.has(key);
     const update = () => {

@@ -56,7 +56,8 @@ return class SidebarMessages {
   }
 
   preview(message) {
-    return this.sidebar.ui.extractPlainTextForReply(message.text).trim() || message.text;
+    const source = this.sidebar.ui.maskSpoilers(message.text);
+    return this.sidebar.ui.extractPlainTextForReply(source).trim() || source;
   }
 
   messageRow(message, readState) {

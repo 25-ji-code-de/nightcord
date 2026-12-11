@@ -211,6 +211,27 @@ test('text tools insert into the draft and round-trip through the message render
   assert.deepEqual(formattedInk.before, ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
   assert.deepEqual(formattedInk.after, ['rgb(255, 255, 255)', 'rgb(224, 212, 247)']);
 
+  // A URL inside a spoiler stays plain text, so the cover cannot expose it
+  // through the status bar, the context menu or a stray click; outside it links.
+  const spoilerLink = await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.appendChild(ui.sekaiRenderer.render('||看 https://secret.example/x 这个|| 和 https://example.com/open'));
+    document.body.appendChild(host);
+    const spoiler = host.querySelector('.sekai-spoiler');
+    const read = () => ({
+      inside: spoiler.querySelectorAll('a').length,
+      text: spoiler.textContent,
+      outside: [...host.querySelectorAll('a')].map(node => node.getAttribute('href')),
+    });
+    const before = read();
+    spoiler.classList.add('revealed');
+    const after = read();
+    host.remove();
+    return { before, after };
+  });
+  assert.deepEqual(spoilerLink.before, { inside: 0, text: '看 https://secret.example/x 这个', outside: ['https://example.com/open'] });
+  assert.deepEqual(spoilerLink.after, spoilerLink.before);
+
   const codeInk = await page.evaluate(() => {
     const host = document.createElement('div');
     host.appendChild(ui.sekaiRenderer.render('||`隐藏代码`||'));

@@ -52,14 +52,19 @@ class SekaiTextRenderer {
     // Spoiler (||text||) — no inline onclick (event delegation below)
     html = html.replace(/\|\|(.*?)\|\|/g, '<span class="sekai-spoiler" tabindex="0" role="button" aria-label="Spoiler">$1</span>');
 
-    // Links (Simple URL detection) - Before processing inline code to avoid linking inside code blocks
+    // Links (Simple URL detection). A URL inside a spoiler stays plain text: an
+    // anchor there would put the address in the status bar and the context menu,
+    // and would sit under the pointer while the reader toggles the cover.
     // Use negative lookbehind/lookahead to avoid matching URLs already in href attributes
     const urlRegex = /(?<!href=["'])(?<!>)(https?:\/\/[^\s<]+)(?![^<]*<\/a>)/g;
-    html = html.replace(urlRegex, (url) => {
+    const linkify = (segment) => segment.replace(urlRegex, (url) => {
         // Escape URL for safe insertion
         const escapedUrl = this.renderer.useDOMPurify ? url : url.replace(/"/g, '&quot;');
         return `<a href="${escapedUrl}" target="_blank" rel="noopener" class="sekai-link-inline">${url}</a>`;
     });
+    const spoilerSpan = '<span class="sekai-spoiler"[^>]*>[\\s\\S]*?<\\/span>';
+    html = html.split(new RegExp(`(${spoilerSpan})`))
+      .map((segment, index) => index % 2 ? segment : linkify(segment)).join('');
 
     // Newlines to <br>
     html = html.replace(/\n/g, '<br>');

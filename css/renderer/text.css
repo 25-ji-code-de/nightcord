@@ -152,10 +152,10 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(255,255,255,0.05);
 }
 
-/* Children that carry their own ink (color / TrueColor) must stay masked:
-   their color and glow come from custom properties, so overriding the two
-   paint properties is enough — no !important needed. */
-.sekai-spoiler:not(.revealed) :is(.sekai-colored-text, .sekai-truecolor) {
+/* Children that carry their own ink (bold, italic, color / TrueColor) must stay
+   masked: they bring their own color, so overriding the two paint properties is
+   enough — no !important needed. */
+.sekai-spoiler:not(.revealed) :is(strong, em, a, .sekai-colored-text, .sekai-truecolor) {
   color: transparent;
   text-shadow: none;
 }

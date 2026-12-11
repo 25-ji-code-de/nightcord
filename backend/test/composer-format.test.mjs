@@ -195,6 +195,22 @@ test('text tools insert into the draft and round-trip through the message render
   assert.notEqual(ink.after.textShadow, 'none');
   assert.notEqual(ink.after.marker, 'none');
 
+  // Bold and italic bring their own color, so the cover has to mask them too.
+  const formattedInk = await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.appendChild(ui.sekaiRenderer.render('||**加粗剧透** *斜体剧透*||'));
+    document.body.appendChild(host);
+    const spoiler = host.querySelector('.sekai-spoiler');
+    const read = () => [...spoiler.querySelectorAll('strong, em')].map(node => getComputedStyle(node).color);
+    const before = read();
+    spoiler.classList.add('revealed');
+    const after = read();
+    host.remove();
+    return { before, after };
+  });
+  assert.deepEqual(formattedInk.before, ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+  assert.deepEqual(formattedInk.after, ['rgb(255, 255, 255)', 'rgb(224, 212, 247)']);
+
   const codeInk = await page.evaluate(() => {
     const host = document.createElement('div');
     host.appendChild(ui.sekaiRenderer.render('||`隐藏代码`||'));

@@ -534,7 +534,8 @@ class DirectMessageView {
   }
   quote(message, conversation) {
     const author = message.senderId === this.manager.user?.id ? '你' : conversation.peer.displayName;
-    return author + '：' + (message.kind === 'sticker' ? '[贴纸]' : message.text.replace(/\s+/g, ' ').slice(0, 70));
+    const text = message.kind === 'sticker' ? '[贴纸]' : this.ui.extractPlainTextForReply(this.ui.maskSpoilers(message.text));
+    return author + '：' + text.replace(/\s+/g, ' ').slice(0, 70);
   }
   async load(older = false) {
     const id = this.active;

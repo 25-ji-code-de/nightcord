@@ -134,6 +134,16 @@ test('private messaging works across real browsers, requests, hidden history, re
   await alice.getByRole('button', { name: '发送', exact: true }).click();
   await bob.locator('.dm-message-content').filter({ hasText: '找到了' }).waitFor();
   assert.match(await bob.locator('.dm-message-reply').textContent(), /你.*ハロ／ハワユ/);
+  await clearLimits();
+  await bob.locator('#dm-input').fill('公开 ||不要提前看|| <$SEKAI:Format:spoiler=true;enc=base64:c2VjcmV0>');
+  await bob.getByRole('button', { name: '发送', exact: true }).click();
+  await alice.locator('.dm-message-content').filter({ hasText: '公开' }).waitFor();
+  const dmSpoilerRow = alice.locator('.dm-message').filter({ hasText: '公开' }).last();
+  await dmSpoilerRow.hover();
+  await dmSpoilerRow.getByRole('button', { name: '回复此消息' }).click();
+  const dmReplyDraft = await alice.locator('.dm-reply').textContent();
+  assert.match(dmReplyDraft, /剧透内容/);
+  assert.doesNotMatch(dmReplyDraft, /不要提前看|secret/);
   const touchRow = bob.locator('.dm-message').filter({ hasText: '找到了' }).last();
   await touchRow.tap();
   assert.equal(await touchRow.locator('.dm-reply-button').evaluate(node => getComputedStyle(node).opacity), '1');

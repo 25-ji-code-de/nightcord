@@ -154,6 +154,35 @@ test('text tools insert into the draft and round-trip through the message render
   await panel.locator('[type=submit]').click();
   assert.equal(await sendAndRender('.sekai-spoiler .sekai-truecolor'), '一段文字');
 
+  // The spoiler must mask TrueColor ink until revealed: color/glow travel as
+  // custom properties consumed by CSS, so the unrevealed override can win.
+  const ink = await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.appendChild(ui.sekaiRenderer.render(sent.at(-1)));
+    document.body.appendChild(host);
+    const spoiler = host.querySelector('.sekai-spoiler');
+    const inkEl = spoiler.querySelector('.sekai-truecolor');
+    const before = {
+      color: getComputedStyle(inkEl).color,
+      textShadow: getComputedStyle(inkEl).textShadow,
+      marker: getComputedStyle(inkEl, '::before').content,
+    };
+    spoiler.classList.add('revealed');
+    const after = {
+      color: getComputedStyle(inkEl).color,
+      textShadow: getComputedStyle(inkEl).textShadow,
+      marker: getComputedStyle(inkEl, '::before').content,
+    };
+    host.remove();
+    return { before, after };
+  });
+  assert.equal(ink.before.color, 'rgba(0, 0, 0, 0)');
+  assert.equal(ink.before.textShadow, 'none');
+  assert.equal(ink.before.marker, 'none');
+  assert.equal(ink.after.color, 'rgb(234, 176, 220)');
+  assert.notEqual(ink.after.textShadow, 'none');
+  assert.notEqual(ink.after.marker, 'none');
+
   await open('曲名 + 🎵');
   await panel.locator('[data-editor=link]').click();
   assert.equal(await field('collapse').isVisible(), false);

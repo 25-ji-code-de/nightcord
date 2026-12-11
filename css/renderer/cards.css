@@ -203,6 +203,9 @@
 /* --- Colored Text --- */
 
 .sekai-colored-text {
+  /* Ink supplied by the renderer as custom properties (see SekaiTextRenderer.renderColor) */
+  color: var(--sekai-ink, inherit);
+  text-shadow: var(--sekai-glow, none);
   font-weight: 500;
   transition: text-shadow 0.2s;
 }

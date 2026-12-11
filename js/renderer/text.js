@@ -268,7 +268,9 @@ class SekaiTextRenderer {
   }
 
   /**
-   * Render colored text with optional luminance adjustment
+   * Render colored text with optional luminance adjustment.
+   * The color travels through --sekai-ink / --sekai-glow so CSS owns the paint
+   * (an unrevealed .sekai-spoiler can mask it without inline-style conflicts).
    * @param {string} hex - Hex color code (with or without #)
    * @param {string} text - Text content to display
    * @param {boolean} preserveOriginal - If true, skip luminance adjustment (truecolor mode)
@@ -328,10 +330,10 @@ class SekaiTextRenderer {
       ? (preserveOriginal ? normalizedHex : ensureLuminance(normalizedHex))
       : '#fff';
 
-    span.style.color = validHex;
-
-    // Stronger glow for emphasis and better visibility
-    span.style.textShadow = `0 0 5px ${validHex}66`;
+    // Maskable ink: .sekai-colored-text consumes these in CSS, so an unrevealed
+    // spoiler can hide the color without !important fighting inline styles.
+    span.style.setProperty('--sekai-ink', validHex);
+    span.style.setProperty('--sekai-glow', `0 0 5px ${validHex}66`);
 
     if (preserveOriginal) {
       span.classList.add('sekai-truecolor');

@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const root = new URL('../../', import.meta.url);
 const origin = 'http://composer.nightcord.test';
 const scripts = ['purify.js', 'sekai-escape.js', 'event-bus.js', 'ai-config.js', 'storage-manager.js',
-  'file-upload-service.js', 'sekai-renderer.js', 'sekai-image-viewer.js', 'mention-service.js', 'ui-autocomplete.js', 'composer-format.js',
+  'file-upload-service.js', 'ui-sticker-service.js', 'sekai-renderer.js', 'sekai-image-viewer.js', 'mention-service.js', 'ui-autocomplete.js', 'composer-format.js',
   'user-profile.js', 'ui-manager.js', 'js/services/message-commands.js', 'pangu.js'];
 
 test('text tools insert into the draft and round-trip through the message renderer', async t => {
@@ -34,6 +34,18 @@ test('text tools insert into the draft and round-trip through the message render
       typeSource: SekaiRenderer.V2_TYPE_SOURCE });
     ui.setupChatRoom(message => commands.submit(message));
   });
+
+  const stickerSizing = await page.evaluate(() => {
+    const renderer = new SekaiRenderer({ stickerService: new StickerService({ stickerDir: '/stickers' }) });
+    return ['[mzk_笑]', '||[mzk_笑]||', '**[mzk_笑]**', '[stamp:0042]', '||[stamp:0042]||'].map(text => {
+      const node = renderer.render(text);
+      const image = node.querySelector('img');
+      return { text, single: image?.classList.contains('sticker-fixed') || image?.classList.contains('sekai-sticker-single'), inline: image?.classList.contains('sticker-inline') || image?.classList.contains('sekai-sticker-inline') };
+    });
+  });
+  assert.deepEqual(stickerSizing.map(({ single, inline }) => [single, inline]),
+    [[true, false], [false, true], [false, true], [true, false], [false, true]]);
+
   const input = page.locator('#messageInput');
   const trigger = page.locator('#formatBtn');
   const panel = page.locator('#formatPanel');
@@ -182,6 +194,51 @@ test('text tools insert into the draft and round-trip through the message render
   assert.equal(ink.after.color, 'rgb(234, 176, 220)');
   assert.notEqual(ink.after.textShadow, 'none');
   assert.notEqual(ink.after.marker, 'none');
+
+  const codeInk = await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.appendChild(ui.sekaiRenderer.render('||`隐藏代码`||'));
+    document.body.appendChild(host);
+    const spoiler = host.querySelector('.sekai-spoiler');
+    const code = spoiler.querySelector('.sekai-code-inline');
+    const before = {
+      color: getComputedStyle(code).color,
+      textShadow: getComputedStyle(code).textShadow,
+      backgroundColor: getComputedStyle(code).backgroundColor,
+      borderTopColor: getComputedStyle(code).borderTopColor,
+    };
+    spoiler.classList.add('revealed');
+    const after = {
+      color: getComputedStyle(code).color,
+      textShadow: getComputedStyle(code).textShadow,
+    };
+    host.remove();
+    return { before, after };
+  });
+  assert.equal(codeInk.before.color, 'rgba(0, 0, 0, 0)');
+  assert.equal(codeInk.before.textShadow, 'none');
+  assert.equal(codeInk.before.backgroundColor, 'rgba(0, 0, 0, 0)');
+  assert.equal(codeInk.before.borderTopColor, 'rgba(0, 0, 0, 0)');
+  assert.equal(codeInk.after.color, 'rgb(248, 197, 85)');
+  assert.equal(codeInk.after.textShadow, 'none');
+
+  const stickerVisibility = await page.evaluate(() => {
+    const host = document.createElement('div');
+    const spoiler = document.createElement('span');
+    spoiler.className = 'sekai-spoiler';
+    const sticker = document.createElement('img');
+    sticker.className = 'sticker sticker-inline';
+    spoiler.appendChild(sticker);
+    host.appendChild(spoiler);
+    document.body.appendChild(host);
+    const before = getComputedStyle(sticker).visibility;
+    spoiler.classList.add('revealed');
+    const after = getComputedStyle(sticker).visibility;
+    host.remove();
+    return { before, after };
+  });
+  assert.equal(stickerVisibility.before, 'hidden');
+  assert.equal(stickerVisibility.after, 'visible');
 
   await open('曲名 + 🎵');
   await panel.locator('[data-editor=link]').click();

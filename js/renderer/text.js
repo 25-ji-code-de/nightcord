@@ -133,8 +133,12 @@ class SekaiTextRenderer {
     textNodes.forEach(textNode => {
       const text = textNode.textContent;
       if (/\[[^\]]+\]/.test(text)) {
-         // Create a temporary fragment to check render results
-         const frag = this.renderer.stickerService.renderTextWithStickers(text);
+         // A sticker inside markdown is inline even when its text node contains
+         // only the sticker token. Standalone-message sizing belongs to the
+         // outer render call, not to an arbitrary nested text node.
+         const single = textNode.parentElement === element &&
+           /^\s*\[[^\]]+\]\s*$/.test(element.textContent || '');
+         const frag = this.renderer.stickerService.renderTextWithStickers(text, { single });
 
          // If modification happened (fragment has elements or different text)
          if (frag.childNodes.length > 0) {

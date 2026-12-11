@@ -84,12 +84,13 @@
      * @param {string} text
      * @returns {DocumentFragment} 安全的 DOM 片段
      */
-    renderTextWithStickers(text) {
+    renderTextWithStickers(text, { single = /^\s*\[[^\]]+\]\s*$/.test(text) } = {}) {
       const frag = document.createDocumentFragment();
       if (!text) return frag;
 
-      // 只有消息完全等于一个 sticker（前后可有空白）时才视为 fixed
-      const isSingleSticker = /^\s*\[[^\]]+\]\s*$/.test(text);
+      // The default keeps standalone sticker messages large. Rich-text callers
+      // can disable it when this text node is nested inside formatting markup.
+      const isSingleSticker = single;
       const re = /\[([^\]]+)\]/g; // 匹配 [内容]
       let lastIndex = 0;
 

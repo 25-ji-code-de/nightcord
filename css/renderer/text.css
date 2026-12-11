@@ -165,6 +165,20 @@
   content: none;
 }
 
+/* Inline code has its own ink and panel, so it must opt into the spoiler mask too. */
+.sekai-spoiler:not(.revealed) .sekai-code-inline {
+  color: transparent;
+  text-shadow: none;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Sticker images and failed-sticker labels are independent paint nodes, so
+   hide them explicitly while the surrounding spoiler is covered. */
+.sekai-spoiler:not(.revealed) :is(.sticker, .sticker-broken, .sekai-sticker) {
+  visibility: hidden;
+}
+
 .sekai-spoiler.revealed {
   /* "Dug out" / Contextual feel: Texture vanishes, text remains */
   background: rgb(var(--sekai-accent) / 0.15);

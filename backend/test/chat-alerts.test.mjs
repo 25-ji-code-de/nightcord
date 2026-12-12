@@ -170,6 +170,37 @@ test('chat notifications, preferences, presence and multiple tabs', { timeout: 1
     const summary = await page.locator('.chat-alert-summary').textContent();
     assert.match(summary, /a \|\| b/, 'an unpaired || is visible in the message, so it stays in the preview');
     assert.match(summary, /可见文字/, 'spoiler=no is not hidden by the renderer, so the preview shows it too');
+
+    // The preview must keep working when the mention service is missing or was
+    // built on a bare tokenizer: a heads-up that throws never appears at all.
+    assert.deepEqual(await page.evaluate(() => {
+      const text = '公开 ||不要提前看|| <$SEKAI:Format:spoiler=true;enc=base64:c2VjcmV0>';
+      const read = () => ({ mask: ui.maskSpoilers(text), preview: ui.alerts.banner.preview({ text }) });
+      const bare = new NightcordMentions(new SekaiParser());
+      const mentions = ui.mentions;
+      const global = window.NightcordMentions;
+      const restore = () => { ui.mentions = mentions; window.NightcordMentions = global; };
+      let withoutService, withoutScript;
+      ui.mentions = null;
+      try { withoutService = read(); } catch (e) { withoutService = { error: String(e) }; }
+      // mention-service.js itself failed to load: its class is gone as well.
+      window.NightcordMentions = undefined;
+      try { withoutScript = read(); } catch (e) { withoutScript = { error: String(e) }; }
+      restore();
+      return {
+        withService: read(),
+        bareTokenizer: { masked: bare.maskSpoilers(text),
+          spoiler: [bare.isSpoiler({ type: 'sekai', desc: { spoiler: 'TRUE' } }), bare.isSpoiler({ type: 'sekai', desc: { spoiler: 'off' } })] },
+        withoutService, withoutScript,
+      };
+    }), {
+      withService: { mask: '公开 [剧透内容] [剧透内容]', preview: '公开 [剧透内容] [剧透内容]' },
+      bareTokenizer: { masked: '公开 [剧透内容] [剧透内容]', spoiler: [true, false] },
+      // Without the service nothing is tokenized: the structured token stays as written,
+      // still encoded and undecodable, and the inline spoiler is still covered.
+      withoutService: { mask: '公开 [剧透内容] <$SEKAI:Format:spoiler=true;enc=base64:c2VjcmV0>', preview: '公开 [剧透内容]' },
+      withoutScript: { mask: '公开 [剧透内容] <$SEKAI:Format:spoiler=true;enc=base64:c2VjcmV0>', preview: '公开 [剧透内容]' },
+    });
   });
 
   await t.test('ordinary notice modes respect attention and give priority to existing mentions', async t => {

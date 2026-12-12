@@ -51,11 +51,14 @@ class AlertBanner {
   preview(message) {
     const text = message?.text || '';
     // Don't reveal spoilers, encoded payloads, attachment URLs or HTML in a preview.
-    const parts = this.ui.mentions?.parts(text) || [{ type: 'text', content: text }];
+    // Everything goes through ui: it still works when the mention service is absent.
+    const mentions = this.ui.mentions;
+    const parts = mentions?.parts(text) || [{ type: 'text', content: text }];
     const content = parts.map(part => {
-      if (part.type === 'text') return NightcordMentions.maskInlineSpoilers(part.content);
-      if (this.ui.mentions?.isSpoiler(part)) return NightcordMentions.SPOILER_PLACEHOLDER;
-      if (this.ui.mentions?.isMention(part)) return `@${this.ui.mentions.display(part)}`;
+      if (part.type === 'text') return this.ui.maskSpoilers(part.content);
+      // Structured tokens only exist when the mention service does, so its class is loaded here.
+      if (mentions.isSpoiler(part)) return NightcordMentions.SPOILER_PLACEHOLDER;
+      if (mentions.isMention(part)) return `@${mentions.display(part)}`;
       if (['reply', 're'].includes(part.sekaiType)) return '';
       if (['image', 'img'].includes(part.sekaiType)) return '[图片]';
       if (['stamp', 'sticker'].includes(part.sekaiType)) return '[贴纸]';

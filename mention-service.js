@@ -24,8 +24,20 @@
 
     /** Format / Image 等带 spoiler 描述的结构化 token。 */
     isSpoiler(part) {
-      return part?.type === 'sekai'
-        && !!this.renderer?._descBool(part.desc || {}, 'spoiler', false);
+      return part?.type === 'sekai' && this.descBool(part.desc || {}, 'spoiler');
+    }
+
+    /**
+     * 描述里的布尔值，规则与渲染器一致（true/1/yes，false/0/no，其余取默认值）。
+     * 渲染器不一定带这个方法（精简的分词器只有 tokenize），所以本地兜底。
+     */
+    descBool(desc, key, defaultValue = false) {
+      const read = this.renderer?._descBool;
+      if (typeof read === 'function') return read.call(this.renderer, desc, key, defaultValue);
+      const value = desc?.[key];
+      if (value == null || value === '') return defaultValue;
+      const text = String(value).toLowerCase();
+      return ['true', '1', 'yes'].includes(text) ? true : ['false', '0', 'no'].includes(text) ? false : defaultValue;
     }
 
     /**

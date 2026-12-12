@@ -444,11 +444,17 @@ class UIManager {
 
   extractPlainTextForReply(...args) { return this.replies.extractPlainTextForReply(...args); }
 
-  /** 用占位符遮住剧透内容；没有提及服务时退回行内遮罩。 */
+  /**
+   * 用占位符遮住剧透内容；没有提及服务时退回行内遮罩。
+   * 提及服务的脚本没加载时用同一条规则的本地副本（占位文案同
+   * NightcordMentions.SPOILER_PLACEHOLDER）——剧透不能因为少一个脚本就露出来。
+   */
   maskSpoilers(text) {
     if (this.mentions) return this.mentions.maskSpoilers(text);
+    const source = String(text == null ? '' : text);
     return typeof NightcordMentions !== 'undefined'
-      ? NightcordMentions.maskInlineSpoilers(text) : String(text == null ? '' : text);
+      ? NightcordMentions.maskInlineSpoilers(source)
+      : source.replace(/(`[^`\n]*`)|\|\|(.*?)\|\|/g, (match, code) => code ?? '[剧透内容]');
   }
 
   formatDate(...args) { return this.messageView.formatDate(...args); }

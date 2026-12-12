@@ -37,14 +37,20 @@ test('text tools insert into the draft and round-trip through the message render
 
   const stickerSizing = await page.evaluate(() => {
     const renderer = new SekaiRenderer({ stickerService: new StickerService({ stickerDir: '/stickers' }) });
-    return ['[mzk_笑]', '||[mzk_笑]||', '**[mzk_笑]**', '[stamp:0042]', '||[stamp:0042]||'].map(text => {
-      const node = renderer.render(text);
-      const image = node.querySelector('img');
-      return { text, single: image?.classList.contains('sticker-fixed') || image?.classList.contains('sekai-sticker-single'), inline: image?.classList.contains('sticker-inline') || image?.classList.contains('sekai-sticker-inline') };
-    });
+    const size = image => image?.classList.contains('sticker-fixed') || image?.classList.contains('sekai-sticker-single') ? 'fixed'
+      : image?.classList.contains('sticker-inline') || image?.classList.contains('sekai-sticker-inline') ? 'inline' : 'other';
+    const read = text => [...renderer.render(text).querySelectorAll('img')].map(size);
+    return [
+      // A standalone sticker is large; inside formatting or a spoiler it is inline.
+      ['[mzk_笑]', ['fixed']], ['||[mzk_笑]||', ['inline']], ['**[mzk_笑]**', ['inline']],
+      ['[stamp:0042]', ['fixed']], ['||[stamp:0042]||', ['inline']],
+      // Several stickers never contain a standalone one, whatever the line or wrapper.
+      ['[mzk_笑]\n[mzk_笑]', ['inline', 'inline']], ['**[mzk_笑]**\n[mzk_笑]', ['inline', 'inline']],
+      ['[mzk_笑] 和 [mzk_哭]', ['inline', 'inline']], ['[mzk_笑]\n[mzk_哭]\n[mzk_笑]', ['inline', 'inline', 'inline']],
+      ['[mzk_笑]\n文字\n[mzk_笑]', ['inline', 'inline']],
+    ].map(([text, expected]) => ({ text, actual: read(text), expected }));
   });
-  assert.deepEqual(stickerSizing.map(({ single, inline }) => [single, inline]),
-    [[true, false], [false, true], [false, true], [true, false], [false, true]]);
+  assert.deepEqual(stickerSizing.map(({ actual }) => actual), stickerSizing.map(({ expected }) => expected));
 
   const input = page.locator('#messageInput');
   const trigger = page.locator('#formatBtn');

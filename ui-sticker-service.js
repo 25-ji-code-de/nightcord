@@ -78,18 +78,23 @@
       return this.stickers || [];
     }
 
+    /** 消息是否只由一个贴纸组成（前后可有空白）；这类消息用大号显示。 */
+    static isStickerOnly(text) {
+      return /^\s*\[[^\]]+\]\s*$/.test(String(text ?? ''));
+    }
+
     /**
      * 将消息文本中的 [name] 替换为 sticker 图片（如果存在）。
      * 保持其余文本做 HTML 转义并保留换行。
      * @param {string} text
+     * @param {{ single?: boolean }} [options] single 为 true 时按"单贴纸消息"用大号显示；
+     *   缺省时按 text 本身是否只含一个贴纸判断。富文本调用方在文本节点嵌在格式标记里时应显式传入。
      * @returns {DocumentFragment} 安全的 DOM 片段
      */
-    renderTextWithStickers(text, { single = /^\s*\[[^\]]+\]\s*$/.test(text) } = {}) {
+    renderTextWithStickers(text, { single = StickerService.isStickerOnly(text) } = {}) {
       const frag = document.createDocumentFragment();
       if (!text) return frag;
 
-      // The default keeps standalone sticker messages large. Rich-text callers
-      // can disable it when this text node is nested inside formatting markup.
       const isSingleSticker = single;
       const re = /\[([^\]]+)\]/g; // 匹配 [内容]
       let lastIndex = 0;

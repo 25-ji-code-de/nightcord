@@ -580,14 +580,20 @@ const stickerService = new StickerService({
 
 **返回值：** `Promise<Array>`
 
-#### `renderTextWithStickers(text)`
+#### `renderTextWithStickers(text, options?)`
 
 将文本中的贴纸代码渲染为图片节点。
 
 **参数：**
 - `text` (string) - 待渲染文本
+- `options` (object, 可选)
+  - `single` (boolean) - 是否按"单贴纸消息"用大号显示；缺省时按 `text` 是否只含一个贴纸判断。文本节点嵌在格式标记里时应显式传入 `false`。
 
 **返回值：** `DocumentFragment`
+
+#### `StickerService.isStickerOnly(text)`（静态方法）
+
+判断文本是否只由一个贴纸组成（前后可有空白）。渲染器与私信视图共用这一处判断。
 
 ---
 

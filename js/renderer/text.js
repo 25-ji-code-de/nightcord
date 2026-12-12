@@ -143,15 +143,20 @@ class SekaiTextRenderer {
       textNodes.push(node);
     }
 
+    // Standalone-message sizing belongs to the outer element, and it has to be
+    // decided once: replacing earlier text nodes with images shortens
+    // element.textContent, so a later sticker would otherwise start looking
+    // like the only content of the message.
+    const single = this.renderer.stickerService.constructor.isStickerOnly(element.textContent);
+
     textNodes.forEach(textNode => {
       const text = textNode.textContent;
       if (/\[[^\]]+\]/.test(text)) {
          // A sticker inside markdown is inline even when its text node contains
-         // only the sticker token. Standalone-message sizing belongs to the
-         // outer render call, not to an arbitrary nested text node.
-         const single = textNode.parentElement === element &&
-           /^\s*\[[^\]]+\]\s*$/.test(element.textContent || '');
-         const frag = this.renderer.stickerService.renderTextWithStickers(text, { single });
+         // only the sticker token.
+         const frag = this.renderer.stickerService.renderTextWithStickers(text, {
+           single: single && textNode.parentElement === element,
+         });
 
          // If modification happened (fragment has elements or different text)
          if (frag.childNodes.length > 0) {

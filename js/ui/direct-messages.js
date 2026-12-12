@@ -508,10 +508,11 @@ class DirectMessageView {
       } else content.textContent = '[无法显示的贴纸]';
       row.classList.add('dm-message-sticker');
     } else {
-      if (this.ui.stickerService) content.append(this.ui.stickerService.renderTextWithStickers(message.text));
-      else content.textContent = message.text;
+      if (this.ui.stickerService) {
+        content.append(this.ui.stickerService.renderTextWithStickers(message.text));
+        if (content.querySelector('.sticker') && this.ui.stickerService.constructor.isStickerOnly(message.text)) row.classList.add('dm-message-sticker');
+      } else content.textContent = message.text;
       this.ui.emojiService?.processElement(content);
-      if (/^\s*\[[^\]]+\]\s*$/.test(message.text) && content.querySelector('.sticker')) row.classList.add('dm-message-sticker');
     }
     surface.append(content); body.append(surface); row.append(body);
     if (message.timestamp && conversation.state === 'accepted' && this.manager.mode === 'on') {

@@ -93,12 +93,22 @@ test('iOS layout preserves preferences and keeps phone controls within the visib
     await page.keyboard.press('Shift+Tab');
     assert.equal(await toggle.evaluate(node => node === document.activeElement), true);
     const second = await context.newPage();
+    // Mobile browser chrome can be expanded on reload, before any resize or focus event.
+    await second.addInitScript(() => Object.defineProperty(window.visualViewport, 'height', {
+      configurable: true, get: () => window.innerHeight - 84,
+    }));
+    const assertComposerInView = () => second.locator('.input-box').evaluate(box => {
+      const input = box.querySelector('textarea').getBoundingClientRect();
+      return input.height > 0 && input.top >= 0 && box.getBoundingClientRect().bottom <= window.visualViewport.height + 1;
+    });
     await second.goto(origin);
     assert.equal(await second.locator('html').getAttribute('data-ios-layout'), 'on');
+    assert.ok(await assertComposerInView(), 'expanded browser chrome must not cover the composer on first load');
     await toggle.uncheck();
     await second.waitForFunction(() => document.documentElement.dataset.iosLayout === 'off');
     await second.reload({ waitUntil: 'domcontentloaded' });
     assert.equal(await second.locator('html').getAttribute('data-ios-layout'), 'off', 'an explicit opt-out survives reload on iOS');
+    assert.ok(await assertComposerInView(), 'the standard mobile layout also keeps the composer visible after reload');
     assert.doesNotMatch(await page.locator('meta[name="viewport"]').getAttribute('content'), /viewport-fit/);
     await toggle.check();
     await second.close();
@@ -239,10 +249,14 @@ test('iOS layout preserves preferences and keeps phone controls within the visib
     assert.deepEqual(await bounds('.chat-header'), headerBeforeKeyboard, 'keyboard opening does not move or resize navigation');
     assert.ok((await bounds('#messages')).height < messagesBeforeKeyboard.height);
     await page.locator('#messageInput').evaluate(node => node.blur());
+    await page.evaluate(() => {
+      Object.defineProperties(window.visualViewport, { height: { configurable: true, value: window.innerHeight }, offsetTop: { configurable: true, value: 0 } });
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
     await page.waitForFunction(() => document.querySelector('.chat-root').getBoundingClientRect().height === 844);
     await openSettings();
     await toggle.uncheck();
-    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--nc-ios-viewport-height')), '');
+    assert.notEqual(await page.evaluate(() => document.documentElement.dataset.iosKeyboard), 'open');
     await closeSettings();
     await page.evaluate(() => {
       localStorage.setItem('nightcord-ios-layout', 'invalid');
@@ -276,11 +290,13 @@ test('iOS layout preserves preferences and keeps phone controls within the visib
       const devicePage = await context.newPage();
       await devicePage.addInitScript(profile => {
         for (const key of ['userAgent', 'platform', 'maxTouchPoints']) Object.defineProperty(navigator, key, { configurable: true, get: () => profile[key] });
+        if (profile.name === 'Android') Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => window.innerHeight - 84 });
         localStorage.removeItem('nightcord-ios-layout');
       }, profile);
       await devicePage.goto(origin);
       assert.equal(await devicePage.locator('html').getAttribute('data-ios-layout'), profile.expected, profile.name);
       assert.equal(await devicePage.locator('html').evaluate(node => node.hasAttribute('data-ios-device')), profile.expected === 'on', `${profile.name}: native text sizing follows the device`);
+      if (profile.name === 'Android') assert.ok(await devicePage.locator('.input-box').evaluate(box => box.getBoundingClientRect().bottom <= visualViewport.height), 'Android reload keeps the composer above expanded browser chrome');
       await devicePage.evaluate(() => new UIManager(new EventBus()).setupChatRoom(() => {}, () => {}));
       await devicePage.locator('.sidebar-toggle').click();
       await devicePage.locator('#navigation-settings').click();

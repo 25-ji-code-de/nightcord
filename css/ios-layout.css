@@ -74,11 +74,11 @@
   :root[data-ios-device] :is(.dm-search, .dm-input) { font-size: max(16px, var(--nc-phone-body)) !important; }
 
   :root[data-ios-layout="on"] {
+    --nc-ios-height: var(--nc-app-height);
     --nc-ios-safe-top: env(safe-area-inset-top, 0px);
     --nc-ios-safe-right: env(safe-area-inset-right, 0px);
     --nc-ios-safe-bottom: env(safe-area-inset-bottom, 0px);
     --nc-ios-safe-left: env(safe-area-inset-left, 0px);
-    --nc-ios-height: var(--nc-ios-viewport-height, 100dvh);
     height: 100%;
     overflow: hidden;
     overscroll-behavior: none;

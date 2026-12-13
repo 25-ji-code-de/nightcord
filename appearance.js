@@ -47,53 +47,72 @@
   };
   applyRoundedCorners(read(roundedCornersKey, normalizeRoundedCorners));
 
-  const iosViewport = window.matchMedia('(max-width: 768px), (max-width: 1024px) and (pointer: coarse)');
+  const compactViewport = window.matchMedia('(max-width: 768px), (max-width: 1024px) and (pointer: coarse)');
   const viewportMeta = document.querySelector('meta[name="viewport"]');
   const defaultViewport = viewportMeta?.content || 'width=device-width, initial-scale=1.0';
-  const syncIOSViewport = () => {
+  let restingHeight = 0;
+  let keyboardWasOpen = false;
+  let windowResizePending = false;
+  const syncViewport = () => {
     const root = document.documentElement;
-    const viewport = window.visualViewport;
-    if (root.dataset.iosLayout !== 'on' || !iosViewport.matches || !viewport) {
-      root.style.removeProperty('--nc-ios-viewport-height');
+    if (!compactViewport.matches) {
+      restingHeight = 0;
+      keyboardWasOpen = false;
+      windowResizePending = false;
+      root.style.removeProperty('--nc-app-height');
       delete root.dataset.iosKeyboard;
       return;
     }
-    // Let dvh handle browser chrome. Only resize for an actual editing keyboard;
-    // Safari's scroll/elastic offset must never translate the whole application.
-    if (Math.abs(viewport.scale - 1) > .01) return;
+    const viewport = window.visualViewport;
+    const height = viewport?.height ?? window.innerHeight;
+    if (height <= 0 || (viewport && Math.abs(viewport.scale - 1) > .01)) return;
     const editing = document.activeElement?.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"]), [contenteditable="true"]');
-    const keyboardOpen = editing && window.innerHeight - viewport.height > 100;
-    if (keyboardOpen) {
-      const height = `${viewport.height}px`;
-      if (root.style.getPropertyValue('--nc-ios-viewport-height') !== height) root.style.setProperty('--nc-ios-viewport-height', height);
-      root.dataset.iosKeyboard = 'open';
-    } else {
-      root.style.removeProperty('--nc-ios-viewport-height');
+    const keyboardOpen = editing && window.innerHeight - height > 100;
+    // Sample expanded browser chrome even before the first focus/resize. Ignore
+    // panned and rubber-band positions so they don't become the resting layout.
+    const keyboardJustClosed = keyboardWasOpen && !editing;
+    // Focus can leave before Safari finishes expanding the visual viewport.
+    // Keep the resting height until its resize event supplies the full height.
+    if (keyboardJustClosed && viewport && !viewport.offsetTop && height < window.innerHeight - 100) {
+      keyboardWasOpen = false;
       delete root.dataset.iosKeyboard;
+      return;
     }
+    if (windowResizePending && !keyboardOpen) {
+      restingHeight = height;
+      windowResizePending = false;
+    } else if (keyboardJustClosed && viewport && !viewport.offsetTop) restingHeight = height;
+    else if (!keyboardOpen && !viewport?.offsetTop && !(editing && window.innerHeight > height)) restingHeight = height;
+    keyboardWasOpen = !!keyboardOpen;
+    const appHeight = keyboardOpen ? height : restingHeight;
+    if (appHeight && root.style.getPropertyValue('--nc-app-height') !== `${appHeight}px`) {
+      root.style.setProperty('--nc-app-height', `${appHeight}px`);
+    }
+    if (keyboardOpen && root.dataset.iosLayout === 'on') root.dataset.iosKeyboard = 'open';
+    else delete root.dataset.iosKeyboard;
   };
   let viewportFrame = 0;
-  const scheduleIOSViewport = () => {
+  const scheduleViewport = () => {
     if (viewportFrame) return;
     viewportFrame = requestAnimationFrame(() => {
       viewportFrame = 0;
-      syncIOSViewport();
+      syncViewport();
     });
   };
   const applyIOSLayout = value => {
     const iosLayout = normalizeIOSLayout(value);
     document.documentElement.dataset.iosLayout = iosLayout;
     viewportMeta?.setAttribute('content', iosLayout === 'on' ? `${defaultViewport}, viewport-fit=cover` : defaultViewport);
-    syncIOSViewport();
+    syncViewport();
     window.dispatchEvent(new CustomEvent('nightcord:ios-layout-change'));
     return iosLayout;
   };
   applyIOSLayout(read(iosLayoutKey, normalizeIOSLayout));
-  window.visualViewport?.addEventListener('resize', scheduleIOSViewport);
-  window.addEventListener('resize', scheduleIOSViewport);
-  iosViewport.addEventListener('change', scheduleIOSViewport);
-  document.addEventListener('focusin', scheduleIOSViewport);
-  document.addEventListener('focusout', scheduleIOSViewport);
+  window.visualViewport?.addEventListener('resize', scheduleViewport);
+  window.addEventListener('resize', () => { windowResizePending = true; scheduleViewport(); });
+  compactViewport.addEventListener('change', scheduleViewport);
+  document.addEventListener('focusin', scheduleViewport);
+  document.addEventListener('focusout', scheduleViewport);
 
   document.addEventListener('DOMContentLoaded', () => {
     const trigger = document.querySelector('#navigation-settings');

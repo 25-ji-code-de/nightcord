@@ -7,8 +7,7 @@
     position: fixed;
     left: -280px;
     top: 0;
-    height: 100vh;
-    height: 100dvh; /* 修复移动端浏览器工具栏遮挡问题 */
+    height: var(--nc-app-height);
     z-index: 999;
     transition: left 0.3s ease;
     box-shadow: 2px 0 8px rgba(0, 0, 0, 0.3);
@@ -20,8 +19,7 @@
 
   /* 主聊天区域需要正确处理视口高度 */
   .chat-root {
-    height: 100vh;
-    height: 100dvh;
+    height: var(--nc-app-height);
   }
 
   /* 主聊天区域占满屏幕 */
@@ -285,8 +283,7 @@
 /* 横屏模式优化 */
 @media screen and (max-width: 768px) and (orientation: landscape) {
   .chat-root {
-    height: 100vh;
-    height: 100dvh;
+    height: var(--nc-app-height);
   }
 
   /* 减小头部高度 */

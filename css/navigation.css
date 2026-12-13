@@ -71,7 +71,6 @@
 .sidebar.members-collapsed { width: var(--navigation-width); grid-template-columns: var(--navigation-width); }
 .sidebar.members-collapsed > .server-header, .sidebar.members-collapsed > .sidebar-content, .sidebar.members-collapsed > .sidebar-account { display: none; }
 .main { min-width: 0; }
-.chat-root { height: 100dvh; }
 .sidebar > .server-header { gap: 8px; }
 #navigation-channel { width: 100%; box-sizing: border-box; border: 0; border-radius: 1px; color: inherit; font-family: inherit; text-align: left; }
 #navigation-channel .channel-icon { width: 24px; height: 24px; padding: 0; flex-shrink: 0; }

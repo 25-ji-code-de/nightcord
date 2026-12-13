@@ -7,9 +7,13 @@ body {
   background: #50476a;
   color: #fff;
 }
+:root { --nc-app-height: 100vh; }
+@supports (height: 100dvh) {
+  :root { --nc-app-height: 100dvh; }
+}
 .chat-root {
   display: flex;
-  height: 100vh;
+  height: var(--nc-app-height);
   background: #50476a;
   overflow-x: hidden; /* 防止水平滚动 */
 }

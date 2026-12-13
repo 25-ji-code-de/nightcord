@@ -3,15 +3,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fixture, offer } from './voice-fixture.mjs';
+import { fixture, offer, token } from './voice-fixture.mjs';
 
 async function auditFixture(options = {}) {
   let script = await readFile('dist/chat.js', 'utf8');
-  if (options.quotaDelayMs) {
+  if (options.quotaDelayMs || options.failQuotaRelease) {
     const release = /  release\(id, roomId\d*, closedAt = Date\.now\(\), legacyReview = false\) \{/;
-    assert.ok(release.test(script), 'compiled quota release method must exist before injecting latency');
+    assert.ok(release.test(script), 'compiled quota release method must exist before injecting a test fault');
     script = script.replace(release, match => match.replace('  release(', '  async release(')
-      + `await new Promise(resolve => setTimeout(resolve, ${options.quotaDelayMs}));`);
+      + (options.quotaDelayMs ? `\n    await new Promise(resolve => setTimeout(resolve, ${options.quotaDelayMs}));` : '')
+      + (options.failQuotaRelease ? "\n    if (this.env.VOICE_TEST_FAIL_RELEASE) throw new Error('simulated quota settlement failure');" : ''));
   }
   const pattern = /var VoiceRoom = class extends \w+ \{/;
   assert.match(script, pattern);
@@ -30,7 +31,7 @@ async function auditFixture(options = {}) {
       return new Response(null, { status: 404 });
     }
   `);
-  return fixture({ ...options, script });
+  return fixture({ ...options, bindings: { ...(options.bindings || {}), ...(options.failQuotaRelease ? { VOICE_TEST_FAIL_RELEASE: 'true' } : {}) }, script });
 }
 async function inspect(f) {
   const [id] = await f.runtime.listDurableObjectIds('VOICE_ROOMS');
@@ -75,6 +76,49 @@ test('expired TURN work ends without an API call, and the empty room stops wakin
   assert.ok(alarm > Date.now() + 590000, 'a lone tombstone waits for its expiry, not 20-second polling');
   await a.storage.exec("UPDATE voice_members SET data=json_set(data,'$.tombstoneUntil',1)");
   assert.equal(await a.room.testAlarm(), null);
+});
+
+test('quota settlement failures do not hold voice capacity after media closure', async t => {
+  const identities = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Bearer slot-${index}`, `slot-${index}`]));
+  const f = await auditFixture({ failQuotaRelease: true, identities }); t.after(() => f.close());
+  const joined = [];
+  for (let i = 0; i < 8; i++) joined.push(await f.join(await f.connect(`slot-${i}`)));
+  const a = await inspect(f);
+  for (let i = 0; i < 6; i++) assert.equal((await f.api('leave', joined[i].credential)).status, 200);
+
+  await until(async () => {
+    const members = await a.members();
+    return members.filter(member => !member.leaving).length === 2
+      && members.filter(member => member.leaving && !member.tombstoneUntil).length === 6
+      && members.filter(member => member.leaving && member.mediaClosedAt && member.settlementRetry?.attempts >= 1).length === 6;
+  });
+  const visible = await a.room.getPresence();
+  assert.equal(visible.members.length, 2);
+  const replacement = await f.join(await f.connect('slot-8'));
+  assert.equal(replacement.snapshot.members.length, 3, 'closed departures release slots even while quota settlement retries');
+  assert.equal((await a.members()).filter(member => !member.tombstoneUntil).length, 9,
+    'departed records remain durable for settlement; only active capacity is limited');
+});
+
+test('unconfirmed media closure still retains the voice slot', async t => {
+  const identities = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Bearer media-${index}`, `media-${index}`]));
+  const f = await auditFixture({ identities }); t.after(() => f.close());
+  const member = await f.join(await f.connect('media-0'));
+  await publish(f, member);
+  // Fill the room so the departing publisher's reservation decides admission.
+  for (let i = 1; i < 8; i++) await f.join(await f.connect(`media-${i}`));
+  const a = await inspect(f);
+  f.provider.failClose = true;
+  assert.equal((await f.api('leave', member.credential)).status, 200);
+  // Wait for a real failed SFU close, not just the retirement write.
+  await until(async () => (await a.sessions()).find(session => session.memberId === member.memberId)?.cleanup?.attempts >= 1);
+  const slot = (await a.members()).find(row => row.id === member.memberId);
+  assert.ok(slot.leaving && !slot.tombstoneUntil);
+  assert.equal(slot.mediaClosedAt, undefined, 'a failed close is not a confirmed media closure');
+  assert.equal((await a.room.getPresence()).members.length, 7, 'departing members are not shown in the roster');
+  const ninth = await f.connect('media-8');
+  const blocked = await f.api('join', token(), { ticket: await ninth.ticket(), clientId: crypto.randomUUID(), joinRequestId: crypto.randomUUID() });
+  assert.equal(blocked.value.code, 'room_full', 'unconfirmed upstream media keeps the safety reservation');
 });
 
 test('TURN partial success checkpoints independently, survives eviction, and does not hold quota or capacity', async t => {

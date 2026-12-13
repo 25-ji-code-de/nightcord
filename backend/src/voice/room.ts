@@ -216,8 +216,9 @@ export class VoiceRoom extends DurableObject<ChatEnv> {
           if (!configuration(this.env, room).enabled) return fail('voice_disabled', 503);
           const ticket = await this.ticket(input.ticket);
           if (this.members().some(value => value.user.id === ticket.user.id && !value.leaving)) return fail('voice_in_use', 409);
-          // Departing members retain their slot until resources are confirmed closed.
-          if (this.members().filter(value => !value.tombstoneUntil).length >= 8) return fail('room_full', 409);
+          // A departure keeps its slot until its media is confirmed closed. Quota
+          // settlement and TURN revocation keep retrying without holding capacity.
+          if (this.members().filter(value => !value.tombstoneUntil && (!value.leaving || value.mediaClosedAt === undefined)).length >= 8) return fail('room_full', 409);
           member = { id: crypto.randomUUID(), tokenHash: hash, user: ticket.user, clientId, joinRequestId,
             chatId: ticket.chatId, chatConnectionId: ticket.chatConnectionId, authUntil: ticket.authUntil,
             expiresAt: Date.now() + 90000, heartbeatAt: 0, nextMutationAt: 0, leaving: false,

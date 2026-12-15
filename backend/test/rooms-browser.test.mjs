@@ -98,6 +98,7 @@ test('managed rooms: create, join, send, replies, invitations, removal, mobile a
   }
   const alice = await pageFor('alice'), bob = await pageFor('bob', 390);
   async function checkPublicHeader(page) {
+    assert.equal(await page.locator('#messages > .managed-chat-history').count(), 0);
     assert.equal(await page.getByRole('button', { name: '房间信息', exact: true, includeHidden: true }).isVisible(), false,
       'managed room information must not occupy the public channel header');
     await page.locator('[data-voice-toggle]').waitFor({ state: 'visible' });
@@ -284,9 +285,12 @@ test('managed rooms: create, join, send, replies, invitations, removal, mobile a
   await alice.locator('#messageInput').press('Enter');
   await bob.locator('#messages .message').getByText('只有房间成员可见', {exact:true}).waitFor();
   assert.equal(await bob.locator('#messages script').count(), 0);
+  const history = bob.locator('#messages > .managed-chat-history');
+  assert.equal(await history.count(), 1);
+  assert.equal(await history.isVisible(), false);
   await bob.locator('#messageInput').fill('收到 ');
   await bob.locator('#messages .message[data-seq="1"] .message-text').tap();
-  await bob.locator('#messages .message[data-seq="1"] .message-reply-btn').click();
+  await bob.locator('#messages .message[data-seq="1"]').getByRole('button', { name: '回复此消息', exact: true }).click();
   assert.match(await bob.locator('#messageInput').inputValue(), /Reply::1/);
   await bob.locator('#messageInput').press('End');
   await bob.locator('#messageInput').pressSequentially('😀');

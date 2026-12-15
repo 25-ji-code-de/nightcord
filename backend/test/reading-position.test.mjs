@@ -254,6 +254,56 @@ test('reading bookmarks and new-message navigation', { timeout: 90_000 }, async 
     assert.equal(await page.locator('.chat-unread').isVisible(), false);
   });
 
+  for (const width of [1280, 390]) await t.test(`managed history scrolls with messages and keeps the reading anchor at ${width}px`, async t => {
+    const page = await fixture(t, { viewport: { width, height: 844 } });
+    const log = page.locator('#messages'), history = log.locator(':scope > .managed-chat-history');
+    const inView = () => history.evaluate(bar => {
+      const rect = bar.getBoundingClientRect(), bounds = bar.parentElement.getBoundingClientRect();
+      return rect.height > 0 && rect.bottom > bounds.top && rect.top < bounds.bottom;
+    });
+    await page.evaluate(() => {
+      const rows = Array.from({ length: 130 }, (_, i) => ({ seq: i + 1, timestamp: 1700000010000 + i,
+        sender: peer, kind: 'text', text: `房间消息 ${i + 1}` }));
+      const manager = { room: { id: 'managed-history', name: '历史测试', status: 'active' }, user: me,
+        mode: 'on', ready: true, role: 'member', members: [], online: [], visibilityState: {}, allowedVisibility: () => ['online'],
+        messages: new Map(), pending: new Map(), syncedSeq: rows.length, moreBefore: true,
+        older() {
+          const end = Math.min(...this.messages.keys()) - 1, start = Math.max(0, end - 50);
+          for (const row of rows.slice(start, end)) this.messages.set(row.seq, row);
+          this.moreBefore = start > 0; chat.update();
+        } };
+      const chat = new RoomsView(ui, manager).chat;
+      chat.activate(manager.room.id); chat.update();
+      for (const row of rows.slice(100)) manager.messages.set(row.seq, row);
+      chat.update();
+    });
+    await settled(page);
+    assert.equal(await history.count(), 1);
+    assert.equal(await inView(), false, 'latest messages are not covered by history controls');
+    const viewport = await log.boundingBox();
+    await log.evaluate(node => { node.scrollTop = 450; });
+    assert.equal(await inView(), false);
+    for (const seq of [101, 51]) {
+      await log.evaluate(node => { node.scrollTop = 0; });
+      await page.waitForFunction(() => !ui.isAtBottom);
+      assert.equal(await inView(), true);
+      assert.deepEqual(await history.locator('button:visible').allTextContents(), ['加载更早消息']);
+      const offset = () => page.evaluate(seq => ui.messageIndex.get(seq).getBoundingClientRect().top - ui.elements.chatlog.getBoundingClientRect().top, seq);
+      const before = await offset();
+      await history.getByRole('button', { name: '加载更早消息' }).click(); await settled(page);
+      assert.equal(await page.evaluate(() => ui.messages[0].seq), seq - 50);
+      assert.ok(Math.abs(await offset() - before) < 3, 'paging preserves the first visible message');
+      assert.equal(await inView(), false);
+      assert.deepEqual(await log.boundingBox(), viewport);
+    }
+    assert.equal(await history.isVisible(), false);
+    await page.evaluate(() => { ui.managedChat.manager.syncedSeq = 128; ui.managedChat.update(); });
+    assert.deepEqual(await history.locator('button:visible').allTextContents(), ['同步消息']);
+    await page.evaluate(() => ui.managedChat.deactivate()); await settled(page);
+    assert.equal(await history.count(), 0);
+    assert.equal(await log.locator('.public-chat-history').count(), 1);
+  });
+
   await t.test('managed-room bookmarks load older pages and cancel a late jump after navigation', async t => {
     const page = await fixture(t);
     await page.evaluate(() => {

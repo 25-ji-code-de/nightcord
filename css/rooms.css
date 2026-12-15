@@ -102,7 +102,7 @@
 
 .managed-chat [data-voice-toolbar], .managed-chat #attachmentBtn { display: none !important; }
 .managed-chat-history { display: flex; justify-content: center; gap: 8px; padding: 8px 16px; }
-.managed-chat-history[hidden] { display: none; }
+.managed-chat-history[hidden], .managed-chat-history > [hidden] { display: none; }
 .managed-chat-policy { display: grid; gap: 16px; min-height: 0; overflow-y: auto; flex: 1; align-content: start; padding: 24px; color: rgb(var(--nc-text)); background: rgb(var(--nc-canvas)); }
 .managed-chat-policy[hidden] { display: none; }
 .managed-chat-policy:not([hidden]) ~ .messages { display: none; }

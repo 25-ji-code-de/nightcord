@@ -30,7 +30,8 @@ class PublicChatHistory {
   }
   mount() {
     const log = this.ui.elements.chatlog;
-    if (this.element.parentNode !== log) log.prepend(this.element);
+    const controls = this.ui.managedChat?.history || this.element;
+    if (controls.parentNode !== log) log.prepend(controls);
   }
   canLoad() { return !this.ui.managedChat && this.state.available && this.state.moreBefore && !this.state.loading && !this.state.syncing && !this.state.error; }
   render() {
@@ -53,7 +54,8 @@ class PublicChatHistory {
         if (!node.dataset.timestamp || node.hidden) continue;
         const row = node.getBoundingClientRect();
         if (row.bottom > bounds.top) {
-          this.restore = { room: ui.currentRoom, timestamp: Number(node.dataset.timestamp), offset: row.top - bounds.top, scrollTop: log.scrollTop };
+          this.restore = { room: ui.currentRoom, managed: !!ui.managedChat, timestamp: Number(node.dataset.timestamp),
+            seq: Number(node.dataset.seq) || undefined, offset: row.top - bounds.top, scrollTop: log.scrollTop };
           return;
         }
       }
@@ -97,8 +99,8 @@ class PublicChatHistory {
   rendered() {
     const position = this.restore;
     this.restore = null;
-    if (!position || position.room !== this.ui.currentRoom || this.ui.managedChat) return;
-    const log = this.ui.elements.chatlog, node = this.ui.messageIndex.get(position.timestamp);
+    if (!position || position.room !== this.ui.currentRoom || position.managed !== !!this.ui.managedChat) return;
+    const log = this.ui.elements.chatlog, node = this.ui.messageIndex.get(position.seq || position.timestamp);
     if (node?.isConnected) {
       this.ui.messageList.fillBatch(node.parentElement);
       // Account for user scrolling while the detached message list was built.

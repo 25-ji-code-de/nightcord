@@ -10,11 +10,10 @@ class ManagedChatView {
     this.older = view.button('加载更早消息', () => void view.attempt(() => this.manager.older()));
     this.sync = view.button('同步消息', () => void view.attempt(() => this.manager.sync()));
     this.history.append(this.older, this.sync);
-    const historyStart = this.ui.readingPosition?.anchor || this.ui.elements.chatlog;
-    historyStart.before(this.history);
+    for (const button of [this.older, this.sync]) button.setAttribute('aria-controls', this.ui.elements.chatlog.id);
     this.policy = view.element('section', 'managed-chat-policy'); this.policy.hidden = true;
     this.policy.setAttribute('aria-label', '确认房间显示规则');
-    historyStart.before(this.policy);
+    (this.ui.readingPosition?.anchor || this.ui.elements.chatlog).before(this.policy);
   }
   activate(id) {
     const ui = this.ui;
@@ -110,9 +109,6 @@ class ManagedChatView {
     ui.elements.chatInput.placeholder = m.room?.status === 'archived' ? '房间已归档' : m.mode !== 'on' ? '当前房间为只读模式' : '发送消息';
     ui.setConnectionStatus(m.status || (!m.ready && m.role ? '正在连接…' : ''));
     this.info.hidden = !m.room;
-    this.older.hidden = !m.ready || !m.moreBefore;
-    this.sync.hidden = !m.ready || Math.max(0, ...m.messages.keys()) <= m.syncedSeq;
-    this.history.hidden = this.older.hidden && this.sync.hidden;
     ui.mentionsReady = m.ready;
     if (m.ready && !this.wasReady) ui.alerts?.synced();
     if (!m.ready && this.wasReady) { ui.alerts?.reset(); ui.clearNotices(); }
@@ -137,12 +133,13 @@ class ManagedChatView {
           const message = this.message(item); ui.messages.push(message); ui.appendMessageToDOM(message);
         }
       } else {
+        if (messages[0]?.seq < this.rendered[0]?.seq) ui.publicHistory?.capture();
         ui.messages = [...messages.map(item => this.message(item)), ...pending.map(item => this.message(item, true))];
         ui.renderMessages();
       }
       this.rendered = messages; this.hadPending = !!pending.length;
       if (!messages.length && !pending.length) {
-        ui.elements.chatlog.replaceChildren(); ui.messageIndex.clear(); ui.messageMeta.clear();
+        ui.elements.chatlog.replaceChildren(this.history); ui.messageIndex.clear(); ui.messageMeta.clear();
       }
       ui.sidebarFeatures?.scheduleRefresh();
       if (this.wasReady && m.ready) for (const item of messages.filter(item => item.seq > latest)) {
@@ -150,6 +147,10 @@ class ManagedChatView {
         ui.alerts?.receive({ name: message.user, user: message.profile, message: message.text, timestamp: message.timestamp, seq: message.seq, repeated: item.repeated });
       }
     }
+    // Capture the old row offset before the last page hides the history bar.
+    this.older.hidden = !m.ready || !m.moreBefore;
+    this.sync.hidden = !m.ready || Math.max(0, ...m.messages.keys()) <= m.syncedSeq;
+    this.history.hidden = this.older.hidden && this.sync.hidden;
     this.wasReady = m.ready;
   }
   updatePolicy() {

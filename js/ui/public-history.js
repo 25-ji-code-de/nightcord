@@ -70,8 +70,16 @@ class PublicChatHistory {
       added.push({ ...ui.createMessageData(data.name, data.message, data.timestamp), profile: data.user, sender: data.sender });
     }
     if (!added.length) return;
-    this.capture();
-    ui.messages = [...ui.messages, ...added].sort((a, b) => a.timestamp - b.timestamp);
+    added.sort((a, b) => a.timestamp - b.timestamp);
+    const append = !before && added[0].timestamp > ui.messages.at(-1)?.timestamp;
+    if (append) {
+      // Forward sync normally extends the existing list. Keep the reader's DOM,
+      // media and selection intact; out-of-order pages still need a sorted merge.
+      ui.messages.push(...added);
+    } else {
+      this.capture();
+      ui.messages = [...ui.messages, ...added].sort((a, b) => a.timestamp - b.timestamp);
+    }
     // Historical pages may arrive before already cached/live messages. Persist in
     // chronological order so neither retention nor the reconnect cursor goes backwards.
     if (ui.storage) {
@@ -82,7 +90,8 @@ class PublicChatHistory {
       ui.storage.saveMessages(ui.currentRoom, messages);
       ui.storage.setLastMsgTimestamp(ui.currentRoom, Math.max(ui.storage.getLastMsgTimestamp(ui.currentRoom), messages.at(-1)?.timestamp || 0));
     }
-    ui.renderMessages();
+    if (append) added.forEach(message => ui.appendMessageToDOM(message));
+    else ui.renderMessages();
     ui.sidebarFeatures?.scheduleRefresh();
   }
   rendered() {
@@ -91,6 +100,7 @@ class PublicChatHistory {
     if (!position || position.room !== this.ui.currentRoom || this.ui.managedChat) return;
     const log = this.ui.elements.chatlog, node = this.ui.messageIndex.get(position.timestamp);
     if (node?.isConnected) {
+      this.ui.messageList.fillBatch(node.parentElement);
       // Account for user scrolling while the detached message list was built.
       const offset = position.offset - (log.scrollTop - position.scrollTop);
       log.scrollTop += node.getBoundingClientRect().top - log.getBoundingClientRect().top - offset;

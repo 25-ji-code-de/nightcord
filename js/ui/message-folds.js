@@ -36,31 +36,40 @@ class MessageFoldView {
       state.update();
     }
   }
-  prepare() {
+  prepare(deadline = Infinity) {
     this.ensureScope();
     const messages = this.ui.messages;
     if (this.source !== messages || this.cursor > messages.length) {
       this.source = messages; this.cursor = 0; this.records.clear(); this.groups = [];
+      this.candidates = []; this.lastTimestamp = -Infinity;
     }
     for (; this.cursor < messages.length; this.cursor++) {
+      if (deadline !== Infinity && performance.now() >= deadline) return false;
       const message = messages[this.cursor];
       if (!message.profile?.id || message.sender || message.delivery || message.user === '系统' || message.localNakoMessageId) continue;
       const timestamp = Number(message.timestamp), key = this.key(message);
       if (!Number.isFinite(timestamp) || this.records.has(key)) continue;
       const content = MessagePolicy.fingerprint(message.text || (message.sticker ? `[sticker:${message.sticker}]` : ''));
       if (!content) continue;
-      // Only recent clusters are candidates, even when years of history are loaded.
-      let group = this.groups.findLast(group => group.last > timestamp - MessagePolicy.WINDOW_MS
-        && group.last <= timestamp && MessagePolicy.similar(group.content, content));
+      // Only compare against groups active in the last minute. Rebuild the
+      // window for out-of-order arrivals, keeping the original group order.
+      const cutoff = timestamp - MessagePolicy.WINDOW_MS;
+      const source = timestamp < this.lastTimestamp ? this.groups : this.candidates;
+      this.lastTimestamp = timestamp;
+      this.candidates = source.filter(group => group.last > cutoff);
+      let group = this.candidates.findLast(group => group.last <= timestamp && MessagePolicy.similar(group.content, content));
       if (!group) {
         group = { key, content, members: [], last: timestamp, active: false };
-        this.groups.push(group);
+        this.groups.push(group); this.candidates.push(group);
       }
       const record = { key, actor: message.profile.id, timestamp, group };
       group.members.push(record); group.last = timestamp; this.records.set(key, record);
-      const recent = group.members.filter(member => member.timestamp > timestamp - MessagePolicy.WINDOW_MS);
-      if (recent.length >= MessagePolicy.GROUP_MESSAGES && new Set(recent.map(member => member.actor)).size >= MessagePolicy.GROUP_SENDERS) group.active = true;
+      if (!group.active && group.members.length >= MessagePolicy.GROUP_MESSAGES) {
+        const recent = group.members.filter(member => member.timestamp > cutoff);
+        if (recent.length >= MessagePolicy.GROUP_MESSAGES && new Set(recent.map(member => member.actor)).size >= MessagePolicy.GROUP_SENDERS) group.active = true;
+      }
     }
+    return true;
   }
   repeated(message) {
     this.prepare();
@@ -130,7 +139,7 @@ class MessageFoldView {
       if (nodes.some(node => node.contains(document.activeElement)
           || selection && !selection.isCollapsed && node.contains(selection.anchorNode))) this.openGroups.add(group.key);
       const open = this.openGroups.has(group.key);
-      group.open = open; group.count = group.members.length;
+      group.open = open; group.count = nodes.length;
       const label = `${group.members.length} 条相似消息 · ${new Set(group.members.map(member => member.actor)).size} 人 · ${open ? '收起' : '展开'}`;
       if (group.button.textContent !== label) group.button.textContent = label;
       group.button.setAttribute('aria-expanded', String(open));
@@ -151,6 +160,8 @@ class MessageFoldView {
     }
   }
   reveal(node) {
+    // Explicit navigation can skip past the observer's prefetch margin.
+    this.ui.messageList.fillBatch(node.parentElement);
     const group = this.nodeGroups.get(node);
     if (group) { this.openGroups.add(group.key); this.apply(); }
     for (const details of node.querySelectorAll('.message-fold')) details.open = true;

@@ -4,6 +4,7 @@
 .public-chat-history[hidden] { display: none; }
 .public-chat-history button { min-height: 44px; }
 .messages > * + *, .message-batch > .message + .message { margin-top: 2px; }
+.messages .message-deferred { box-sizing: border-box; block-size: 70px; }
 .message-batch {
   content-visibility: auto;
   contain-intrinsic-block-size: auto var(--message-batch-height, 1152px);

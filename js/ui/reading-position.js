@@ -103,6 +103,8 @@ class ChatReadingPosition {
     for (const group of log.children) {
       const rect = group.getBoundingClientRect();
       if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
+      // A quick navigation can checkpoint before the observer has run.
+      ui.messageList.fillBatch(group);
       for (const node of group.matches('.message') ? [group] : group.children) {
         const timestamp = Number(node.dataset.timestamp), seq = Number(node.dataset.seq);
         if (!timestamp || node.classList.contains('streaming') || node.dataset.localNakoMessageId
@@ -135,7 +137,18 @@ class ChatReadingPosition {
     const ui = this.ui, log = ui.elements.chatlog;
     const atBottom = ui.isAtBottom || log.scrollHeight - log.scrollTop - log.clientHeight < ui.scrollThreshold;
     const count = !atBottom ? ui.alerts.unread : 0;
-    this.newButton.hidden = !count;
+    const previous = this.node(this.previous);
+    const canLoad = this.previous?.seq && ui.managedChat?.manager.moreBefore;
+    let hideResume = this.pendingOpen || !this.previous || (!previous && !canLoad);
+    if (!hideResume && previous && !this.loading) {
+      // Measuring a descendant of an offscreen content-visibility batch forces
+      // layout of its contents. Only inspect the row at the viewport boundary.
+      const top = log.getBoundingClientRect().top;
+      const batch = previous.parentElement.getBoundingClientRect();
+      hideResume = batch.top >= top || (batch.bottom >= top && previous.getBoundingClientRect().bottom >= top);
+    }
+    if (this.resumeButton.hidden !== hideResume) this.resumeButton.hidden = hideResume;
+    if (this.newButton.hidden !== !count) this.newButton.hidden = !count;
     const label = count ? `${count} 条新消息` : '';
     if (this.newButton.lastElementChild.textContent !== label) {
       this.newButton.lastElementChild.textContent = label;
@@ -143,12 +156,6 @@ class ChatReadingPosition {
     }
     if (!ui.alerts.unread) this.firstUnread = null;
     if (count && ui.alerts.unreadButton) ui.alerts.unreadButton.hidden = true;
-    const previous = this.node(this.previous);
-    const canLoad = this.previous?.seq && ui.managedChat?.manager.moreBefore;
-    this.resumeButton.hidden = this.pendingOpen || !this.previous || (!previous && !canLoad);
-    if (!this.resumeButton.hidden && previous) {
-      this.resumeButton.hidden = previous.getBoundingClientRect().bottom >= log.getBoundingClientRect().top && !this.loading;
-    }
   }
   jump(node, offset = 12) {
     if (!node) return false;

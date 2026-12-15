@@ -155,26 +155,27 @@ class SekaiCardRenderer {
     return card;
   }
 
-  renderReply(timestamp, preview) {
+  replyTemplate() {
     const chip = document.createElement('div');
     chip.className = 'sekai-reply-chip';
     chip.tabIndex = 0;
     chip.setAttribute('role', 'button');
-    chip.title = `点击跳转到 #${timestamp}`;
-
-    // Escape user content
-    const escapedPreview = this.renderer.useDOMPurify ? (preview || '回复') : this.renderer.escapeHtml(preview || '回复');
-
-    const replyHTML = `
+    chip.innerHTML = `
       <div class="sekai-reply-accent">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true" focusable="false">
               <path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z" stroke="none"></path>
           </svg>
       </div>
-      <div class="sekai-reply-content">${escapedPreview}</div>
+      <div class="sekai-reply-content"></div>
     `;
+    return chip;
+  }
 
-    chip.innerHTML = this.renderer.useDOMPurify ? this.renderer._sanitizeHTML(replyHTML) : replyHTML;
+  renderReply(timestamp, preview) {
+    this.chipTemplate ||= this.replyTemplate();
+    const chip = this.chipTemplate.cloneNode(true);
+    chip.title = `点击跳转到 #${timestamp}`;
+    chip.lastElementChild.textContent = preview || '回复';
 
     chip.onclick = () => {
         // Convert string timestamp to number for messageIndex lookup

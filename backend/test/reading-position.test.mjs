@@ -64,6 +64,77 @@ test('reading bookmarks and new-message navigation', { timeout: 90_000 }, async 
     return page.evaluate(() => ui.readingPosition.current);
   }
 
+  await t.test('large cached rooms render the latest screens first and resolve distant replies on demand', async t => {
+    const page = await fixture(t);
+    await page.evaluate(() => {
+      const messages = Array.from({ length: 2000 }, (_, i) => ({ user: peer.displayName, profile: peer,
+        text: `历史 ${i}`, timestamp: 1700000000000 + i * 1000 }));
+      messages.at(-1).text = '<$SEKAI:Reply::1700000000000> 最新';
+      ui.storage.saveMessages('large-cache', messages);
+      ui.setCurrentRoom('large-cache');
+    });
+    await settled(page);
+    const log = page.locator('#messages');
+    const initial = await log.evaluate(log => {
+      window.oldest = ui.messageIndex.get(1700000000000);
+      window.latest = ui.messageIndex.get(1700001999000);
+      return { bodies: log.querySelectorAll('.message-text').length, indexed: ui.messageIndex.size,
+        latest: latest.textContent, oldestLoaded: !!oldest.querySelector('.message-text'),
+        remaining: log.scrollHeight - log.scrollTop - log.clientHeight };
+    });
+    assert.ok(initial.bodies > 0 && initial.bodies < 100);
+    assert.equal(initial.indexed, 2000);
+    assert.equal(initial.oldestLoaded, false);
+    assert.match(initial.latest, /历史 0.*最新/s);
+    assert.ok(initial.remaining < 2);
+    await page.locator('#messages .sekai-reply-chip').click();
+    await page.waitForFunction(() => oldest.classList.contains('message-highlighted'));
+    assert.equal(await page.evaluate(() => oldest.querySelector('.message-text').textContent), '历史 0');
+    await page.waitForFunction(() => !ui.isAtBottom);
+    await page.evaluate(() => {
+      ui.eventBus.emit('room:history-page', { roomname: ui.currentRoom,
+        messages: [{ name: peer.displayName, message: '补齐', timestamp: 1700002000000, user: peer }] });
+      ui.eventBus.emit('room:ready', { roomname: ui.currentRoom, paginated: true });
+    });
+    await settled(page);
+    assert.equal(await page.evaluate(() => oldest.isConnected && latest.isConnected && ui.messages.length === 2004), true);
+    await log.evaluate(log => { log.scrollTop = log.scrollHeight / 2; });
+    await page.waitForFunction(() => {
+      const rect = ui.elements.chatlog.getBoundingClientRect();
+      return document.elementFromPoint(rect.x + 100, rect.y + rect.height / 2)?.closest('.message')?.querySelector('.message-text');
+    });
+    await page.evaluate(() => ui.setCurrentRoom('next-room')); await settled(page);
+    assert.equal(await page.evaluate(() => oldest.isConnected || ui.messageIndex.size > 0), false);
+  });
+
+  await t.test('a small upward wheel movement during a visibility backlog stops auto-follow', async t => {
+    const page = await fixture(t);
+    const log = page.locator('#messages');
+    const bounds = await log.boundingBox();
+    await page.mouse.move(bounds.x + 100, bounds.y + 150);
+    const firstFrame = await log.evaluate(async log => {
+      const visibility = hidden => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      visibility(true);
+      for (let i = 0; i < 400; i++) ui.addSystemMessage('积压 ' + i, 1700000000200 + i);
+      visibility(false);
+      await new Promise(requestAnimationFrame);
+      return log.querySelectorAll('.message').length;
+    });
+    assert.ok(firstFrame > 100 && firstFrame < 500);
+    await page.mouse.wheel(0, -80);
+    await settled(page);
+    await page.waitForFunction(() => !ui.isAtBottom, null, { timeout: 3000 });
+    const top = await log.evaluate(log => log.scrollTop);
+    await page.evaluate(() => incoming(1700000000700)); await settled(page);
+    assert.equal(await log.evaluate(log => log.scrollTop), top);
+    assert.equal(await log.locator('.message').count(), 501);
+    await page.mouse.wheel(0, 100000);
+    await page.waitForFunction(() => ui.isAtBottom);
+  });
+
   await t.test('count appears only off the bottom, deduplicates arrivals and jumps to the first new message', async t => {
     const page = await fixture(t);
     await page.evaluate(() => incoming(1700000000100)); await settled(page);

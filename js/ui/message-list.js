@@ -3,7 +3,32 @@
 /** MessageListView: messageList component; ui supplies shared presentation context. */
 class MessageListView {
   static BATCH_SIZE = 16;
-  constructor(ui) { this.ui = ui; }
+  static RECENT_ROWS = 3 * MessageListView.BATCH_SIZE;
+  constructor(ui) {
+    this.ui = ui;
+    this.deferred = new WeakMap();
+    const log = ui.elements.chatlog;
+    // The app's .messages stylesheet reserves space for unrendered bodies.
+    if (log?.classList.contains('messages') && typeof IntersectionObserver !== 'undefined') {
+      this.observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.target.parentElement === log) this.fillBatch(entry.target);
+        }
+      }, { root: log, rootMargin: '900px 0px' });
+    }
+  }
+
+  fillBatch(batch) {
+    if (!this.observer || !batch?.classList.contains('message-batch') || !batch.querySelector('.message-deferred')) return;
+    this.observer.unobserve(batch);
+    for (const row of batch.children) {
+      const message = this.deferred.get(row);
+      if (!message) continue;
+      this.deferred.delete(row);
+      row.classList.remove('message-deferred');
+      this.ui.messageView.createMessageElement(message, row);
+    }
+  }
 
   // Bound rendering work to small groups without removing message nodes. Media,
   // selections and reply indexes survive scrolling; the browser skips distant groups.
@@ -16,10 +41,13 @@ class MessageListView {
         batch.className = 'message-batch';
         fragment.appendChild(batch);
       }
-      batch.appendChild(rows.firstChild);
+      while (rows.firstChild && batch.childElementCount < MessageListView.BATCH_SIZE) {
+        batch.appendChild(rows.firstChild);
+      }
       batch.hidden = false;
       const visible = [...batch.children].filter(node => !node.hidden).length;
       batch.style.setProperty('--message-batch-height', `${visible * 72}px`);
+      if (this.deferred.has(batch.firstElementChild)) this.observer.observe(batch);
     }
     return fragment;
   }
@@ -79,7 +107,13 @@ class MessageListView {
     // Keep the existing list in place until the replacement is complete, so
     // readers never see a half-built history and scroll position stays stable.
     if (rebuild && messages.length > 40 && typeof PerformanceOptimizer !== 'undefined') {
+      // Keep the latest screens ready. Older batches retain their row identities
+      // and reply metadata, but do not parse rich text or start media requests.
+      const size = MessageListView.BATCH_SIZE;
+      const deferUntil = this.observer && messages.length > 2 * MessageListView.RECENT_ROWS
+        ? Math.floor((messages.length - MessageListView.RECENT_ROWS) / size) * size : 0;
       this.ui.messageBuild = {
+        deferUntil,
         messages: messages.slice(), cursor: 0, sourceLength: messages.length,
         fragment: document.createDocumentFragment(),
         index: new Map(), meta: new Map()
@@ -97,7 +131,14 @@ class MessageListView {
       const deadline = performance.now() + 6;
       let created = 0;
       try {
-        while (build.cursor < build.messages.length && created < 20) {
+        while (build.cursor < build.deferUntil && performance.now() < deadline) {
+          const message = build.messages[build.cursor++];
+          const row = this.ui.messageView.createMessageShell(message);
+          row.classList.add('message-deferred');
+          this.deferred.set(row, message);
+          build.fragment.appendChild(row);
+        }
+        while (build.cursor >= build.deferUntil && build.cursor < build.messages.length && created < 20) {
           build.fragment.appendChild(this.ui.createMessageElement(build.messages[build.cursor++]));
           if (++created >= 4 && performance.now() >= deadline) break;
         }
@@ -105,7 +146,7 @@ class MessageListView {
         this.ui.messageIndex = liveIndex;
         this.ui.messageMeta = liveMeta;
       }
-      if (build.cursor < build.messages.length) {
+      if (build.cursor < build.messages.length || this.ui.messageFolds?.prepare(deadline) === false) {
         this.scheduleMessageRender(true);
         return;
       }
@@ -121,6 +162,7 @@ class MessageListView {
       // Readers can toggle the old rows while a large history is built offscreen.
       this.ui.messageFolds?.capture();
       this.ui.messageFolds?.restore(build.fragment);
+      this.observer?.disconnect();
       this.ui.elements.chatlog.replaceChildren(this.groupMessages(build.fragment), ...streams);
       this.ui.publicHistory?.mount();
       this.ui.messageFolds?.apply();
@@ -137,12 +179,24 @@ class MessageListView {
     const { chatlog } = this.ui.elements;
     const shouldAutoScroll = this.shouldAutoScrollToBottom();
     if (rebuild) {
+      this.observer?.disconnect();
       this.ui.messageIndex.clear();
       this.ui.messageMeta.clear();
     }
 
     const fragment = document.createDocumentFragment();
-    messages.forEach(msg => fragment.appendChild(this.ui.createMessageElement(msg)));
+    // RAF is suspended in background tabs. Don't turn all queued arrivals into
+    // one long task on return; recheck whether the reader is following each frame.
+    const backlog = !rebuild && messages.length > 40 && typeof PerformanceOptimizer !== 'undefined';
+    const deadline = backlog ? performance.now() + 5 : Infinity;
+    for (let i = 0; i < messages.length; i++) {
+      fragment.appendChild(this.ui.createMessageElement(messages[i]));
+      if (backlog && (i + 1 >= MessageListView.BATCH_SIZE || performance.now() >= deadline)) {
+        this.ui.pendingMessageAppends = messages.slice(i + 1);
+        this.scheduleMessageRender();
+        break;
+      }
+    }
 
     if (rebuild) {
       chatlog.replaceChildren(this.groupMessages(fragment));

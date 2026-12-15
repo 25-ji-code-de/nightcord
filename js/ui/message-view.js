@@ -106,12 +106,8 @@ class ChatMessageView {
     }
   }
 
-  /**
-   * 渲染单条消息
-   * @param {Object} msg - 消息对象
-   * @returns {HTMLElement}
-   */
-  createMessageElement(msg) {
+  // Index even distant rows so replies, search and bookmarks can resolve them.
+  createMessageShell(msg) {
     const msgDiv = document.createElement('div');
     msgDiv.className = 'message';
     if (msg.localNakoMessageId) msgDiv.dataset.localNakoMessageId = msg.localNakoMessageId;
@@ -135,6 +131,10 @@ class ChatMessageView {
       this.ui.messageMeta.set(msg.replyKey, { user: msg.user, text: msg.text });
     }
 
+    return msgDiv;
+  }
+
+  createMessageElement(msg, msgDiv = this.createMessageShell(msg)) {
     // 检查是否被提及
     if (this.ui.isMentioned(msg.text)) {
       msgDiv.classList.add('mentioned');
@@ -143,7 +143,8 @@ class ChatMessageView {
     // Avatar
     const avatarSpan = document.createElement('span');
     avatarSpan.className = `avatar ${msg.color}`;
-    avatarSpan.innerHTML = msg.avatar;
+    if (msg.avatar === this.ui.systemIcon) avatarSpan.innerHTML = this.ui.systemIcon;
+    else avatarSpan.textContent = msg.avatar;
     this.ui.profileUI.avatar(avatarSpan, msg.profile);
     this.renderRoleplayAvatar(avatarSpan, msg);
     this.ui.profileUI.makeTrigger(avatarSpan, msg.profile, { fromMessage: true });

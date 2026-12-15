@@ -183,13 +183,7 @@ class ReplyView {
     window.addEventListener('blur', () => { reset(); clearSelected(); });
   }
 
-  /**
-   * 创建回复按钮
-   * @param {Object} msg - 消息对象
-   * @returns {HTMLElement}
-   * @private
-   */
-  createReplyButton(msg) {
+  replyButtonTemplate() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'message-reply-btn';
@@ -198,7 +192,12 @@ class ReplyView {
     btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24" fill="currentColor" aria-hidden="true" focusable="false">
       <path d="M760-200v-160q0-50-35-85t-85-35H273l144 144-57 56-240-240 240-240 57 56-144 144h367q83 0 141.5 58.5T840-360v160h-80Z"/>
     </svg>`;
+    return btn;
+  }
 
+  createReplyButton(msg) {
+    this.buttonTemplate ||= this.replyButtonTemplate();
+    const btn = this.buttonTemplate.cloneNode(true);
     btn.onclick = (e) => {
       e.stopPropagation();
       btn.closest('.message')?.classList.remove('is-reply-selected');

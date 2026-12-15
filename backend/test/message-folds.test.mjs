@@ -156,6 +156,19 @@ test('message folding preserves content, chronology, keyboard controls and reply
     assert.deepEqual(result, { fewerSenders: 0, expired: 0, hidden: 8 });
   });
 
+  await t.test('late arrivals can still complete an earlier repeat group', async t => {
+    const page = await fixture(t);
+    await page.evaluate(async () => {
+      ui.messages = Array.from({ length: 7 }, (_, i) => row('67', i, 'user' + i));
+      ui.messages.push(row('其他消息', 120));
+      ui.renderMessages(); await done();
+      const late = row('6767', 8, 'user7');
+      ui.messages.push(late); ui.appendMessageToDOM(late); await done();
+    });
+    assert.equal(await page.locator('.message[hidden]').count(), 8);
+    assert.equal(await page.getByText('其他消息').isVisible(), true);
+  });
+
   await t.test('collapsed batches leave no empty spacer and later ordinary messages stay visible', async t => {
     const page = await fixture(t);
     await page.evaluate(async () => {

@@ -20,8 +20,9 @@ async function fixture(t, managed = false, beforeSend) {
   let script = await readFile('dist/chat.js', 'utf8');
   for (const name of ['ChatRoom', 'ManagedRoom']) script = script.replace(new RegExp('(var ' + name + ' = class extends \\w+ \\{)'), `$1
     testAlarm() { return this.alarm(); }
-    testEnqueue(sender, text, replyTo) { return this.ctx.storage.transaction(async () => {
-      const added = this.roomPush.enqueue(sender, text, id => id === 10 ? 'sekai:bob' : undefined, replyTo);
+    testRevise(target, text) { this.roomPush.revise(target, text); }
+    testEnqueue(sender, text, replyTo, target) { return this.ctx.storage.transaction(async () => {
+      const added = this.roomPush.enqueue(sender, text, id => id === 10 ? 'sekai:bob' : undefined, replyTo, target);
       if (added) await this.roomPush.schedule(); return added;
     }); }
     testBudget(attempts) { const day = new Date().toISOString().slice(0,10);
@@ -94,6 +95,20 @@ for (const managed of [false, true]) test(`${managed ? 'managed' : 'legacy'} roo
   assert.equal(await f.room.testEnqueue('sekai:alice', 'next burst'), true);
   assert.ok((await f.pending())[0].due >= Date.now() + 58000);
   assert.equal((await f.storage.exec('SELECT attempts FROM room_push_budget'))[0].attempts, 1);
+});
+
+test('edits and recalls subtract only their own pending push reasons', async t => {
+  const f = await fixture(t); await f.subscribe();
+  await f.room.testEnqueue('sekai:alice', '@Bob hi', undefined, 1);
+  await f.room.testEnqueue('sekai:alice', 'other', undefined, 2);
+  await f.room.testRevise(1, 'hi');
+  assert.equal((await f.pending()).length, 1);
+  await f.room.testRevise(2, null);
+  assert.equal((await f.pending()).length, 0);
+  await f.room.testEnqueue('sekai:alice', 'reply', 10, 3);
+  await f.room.testRevise(3, 'edited'); await f.drain();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(await f.storage.exec('SELECT * FROM room_push_sources'), []);
 });
 
 test('room API checks membership, device ownership and preference types', async t => {

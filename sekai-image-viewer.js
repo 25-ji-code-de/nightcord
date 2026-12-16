@@ -533,6 +533,7 @@ class SekaiImageViewer {
   }
 
   open(imageSrc, filename = '', options = {}) {
+    this.messageTimestamp = Number(options.messageTimestamp);
     if (!this.isOpen) {
       this.previousFocus = document.activeElement;
       this.previousOverflow = document.body.style.overflow;
@@ -569,6 +570,7 @@ class SekaiImageViewer {
 
   close() {
     if (!this.isOpen) return;
+    this.messageTimestamp = null;
     this.viewer.close();
     this.isOpen = false;
     this.media.cancel();

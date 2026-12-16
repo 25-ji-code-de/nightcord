@@ -153,7 +153,7 @@ class SekaiImageRenderer {
     img.onclick = () => {
       const resourceBaseUrl = this.renderer.resourceBaseUrl;
       const preview = sekaiMediaUrl(url, { resourceBaseUrl });
-      if (window.sekaiImageViewer) window.sekaiImageViewer.open(preview, '自定义表情', { resourceBaseUrl });
+      if (window.sekaiImageViewer) window.sekaiImageViewer.open(preview, '自定义表情', { resourceBaseUrl, messageTimestamp: img.closest('.message')?.dataset.timestamp });
       else window.open(preview, '_blank', 'noopener,noreferrer');
     };
     img.addEventListener('keydown', event => {
@@ -238,7 +238,7 @@ class SekaiImageRenderer {
         return;
       }
       if (window.sekaiImageViewer) {
-        window.sekaiImageViewer.open(viewerUrl, alt || '', { resourceBaseUrl });
+        window.sekaiImageViewer.open(viewerUrl, alt || '', { resourceBaseUrl, messageTimestamp: img.closest('.message')?.dataset.timestamp });
       } else {
         // Fallback if viewer not loaded
         window.open(viewerUrl, '_blank', 'noopener,noreferrer');

@@ -5,7 +5,7 @@ import type { Profile } from '../identity';
 import { authenticate, available, fail, hash, identifier, object, reply, settings, summary, visibilityAllowed, type State, type Visibility } from './protocol';
 import { RoomStore } from './schema';
 import { manage, memberPage, requireMember } from './membership';
-import { history, send } from './messages';
+import { history, revision, send } from './messages';
 import { RoomDelivery, type Session } from './delivery';
 import type { Creation } from './directory';
 import { RoomPush, pushDeviceKey, type RoomPushPreferences } from '../room-push';
@@ -196,12 +196,19 @@ export class ManagedRoom extends DurableObject<ChatEnv> {
         return value;
       }
       if (!this.store.visibilityAllowed(s.user.id)) return fail('visibility_confirmation_required', 409);
+      if (input.type === 'revision') {
+        if (s.readAt && s.readAt > Date.now() - 80) return fail('rate_limited', 429);
+        s.readAt = Date.now(); ws.serializeAttachment(s);
+        const value = revision(this.store, this.env, s.user, input, this.roomPush);
+        if ('changed' in value && value.changed) this.broadcast({ type: 'message:changed', current: value.current });
+        return { type: 'revision', ...value };
+      }
       if (input.type === 'send') {
         const actor = s.user;
         const saved = await this.ctx.storage.transaction(async () => {
           const saved = send(this.store, this.env, actor, input);
           if (!saved.duplicate && !saved.message.repeated && this.roomPush.enqueue(actor.id, saved.message.text, seq => this.store.sql.exec<{ sender_id: string }>(
-            'SELECT sender_id FROM messages WHERE seq=?', seq).toArray()[0]?.sender_id, saved.message.replyTo)) await this.roomPush.schedule();
+            'SELECT sender_id FROM messages WHERE seq=?', seq).toArray()[0]?.sender_id, saved.message.replyTo, saved.message.seq)) await this.roomPush.schedule();
           return saved;
         });
         if (!saved.duplicate) this.broadcast({ type: 'message', message: saved.message });

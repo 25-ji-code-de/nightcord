@@ -174,6 +174,7 @@ class SekaiCardRenderer {
   renderReply(timestamp, preview) {
     this.chipTemplate ||= this.replyTemplate();
     const chip = this.chipTemplate.cloneNode(true);
+    chip.dataset.replyTarget = timestamp;
     chip.title = `点击跳转到 #${timestamp}`;
     chip.lastElementChild.textContent = preview || '回复';
 

@@ -69,6 +69,70 @@ async function connect(room, name, firstFrame, options = {}) {
   return { socket, messages, waitFor, cookie, send: (value) => socket.send(JSON.stringify(value)) };
 }
 
+async function revision(peer, target, action, parts) {
+  await delay(100);
+  const requestId = crypto.randomUUID();
+  peer.send({ type: 'room:revision', requestId, target, action, version: 0, operationId: crypto.randomUUID(), parts });
+  return peer.waitFor(frame => frame.requestId === requestId);
+}
+
+test('AI recalls use question IDs, include only the matching pair and reject late answers', async () => {
+  const room = 'revision-ai', auth = { accessToken: 'local-test-token', revisions: true };
+  const alice = await connect(room, '', auth, { ip: 'author' });
+  const bob = await connect(room, 'B', null, { ip: 'other' });
+  async function ask() {
+    const clientMessageId = crypto.randomUUID();
+    alice.send({ message: '/nako 同一个问题', clientMessageId });
+    const question = await alice.waitFor(row => row.clientMessageId === clientMessageId);
+    assert.equal(question.questionId, question.timestamp);
+    return question.timestamp;
+  }
+  const first = await ask();
+  bob.send({ message: '插一句' });
+  const between = await alice.waitFor(row => row.message === '插一句');
+  alice.send({ message: '[Nako]第一轮', answerTo: first });
+  const answer = await bob.waitFor(row => row.message === '[Nako]第一轮');
+  assert.equal(answer.questionId, first);
+  const second = await ask();
+  alice.send({ message: '[Nako]第二轮', answerTo: second });
+  await bob.waitFor(row => row.message === '[Nako]第二轮');
+  assert.equal((await revision(bob, answer.timestamp, 'recall')).code, 'not_sender');
+  for (const id of [first, answer.timestamp]) assert.equal((await revision(alice, id, 'edit', ['改写'])).code, 'not_editable');
+  const result = await revision(alice, answer.timestamp, 'recall');
+  assert.equal(result.current.recalled, true);
+  assert.deepEqual(result.changes.map(row => row.timestamp).sort(), [first, answer.timestamp]);
+  assert.ok(result.changes.every(row => row.recalled && !row.message));
+  const reconnect = await connect(room, '', { ...auth, history: true }, { ip: 'second-tab' });
+  const rows = reconnect.messages.find(row => row.type === 'room:history').messages;
+  assert.deepEqual(rows.filter(row => !row.recalled).map(row => row.message), [between.message, '/nako 同一个问题', '[Nako]第二轮']);
+  assert.equal((await revision(alice, second, 'recall')).changes.length, 2);
+  alice.send({ message: '[Nako]迟到', answerTo: second });
+  await alice.waitFor(row => row.code === 'invalid_question');
+});
+
+test('multiple public replies pin each selected version and reconnect gets changes without new messages', async () => {
+  const room = 'revision-replies', auth = { accessToken: 'local-test-token', revisions: true };
+  const author = await connect(room, '', auth);
+  const ids = [];
+  for (const message of ['first target', 'second target']) {
+    author.send({ message });
+    const { timestamp } = await author.waitFor(row => row.message === message);
+    ids.push(timestamp);
+    assert.equal((await revision(author, timestamp, 'edit', [message + '!'])).current.version, 1);
+  }
+  const replyVersions = { [ids[0]]: 0, [ids[1]]: 1 };
+  const message = ids.map(id => `<$SEKAI:Reply::${id}>`).join('') + 'reply';
+  author.send({ message, replyVersions });
+  const reply = await author.waitFor(row => row.message === message);
+  assert.deepEqual(reply.replyVersions, replyVersions);
+  assert.equal((await revision(author, reply.timestamp, 'recall')).current.recalled, true);
+  const resumed = await connect(room, '', { ...auth, history: true, after: reply.timestamp });
+  assert.deepEqual(resumed.messages.find(row => row.type === 'room:history').messages, []);
+  const sync = resumed.messages.find(row => row.type === 'room:changes');
+  assert.equal(sync.oldest, ids[0]);
+  assert.equal(sync.changes.at(-1).recalled, true);
+});
+
 test('chat protocol, private-room isolation, replay, validation, IP limiting, and reconnect', { timeout: 90_000 }, async () => {
   try {
     const health = await fetch(`${base}/health`);

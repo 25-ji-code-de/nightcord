@@ -120,7 +120,7 @@ class StreamingMessageView {
    * @param {string} fullContent - 完整内容
    * @param {string} reasoning - 思考过程
    */
-  finishStreamingMessage(messageId, user, fullContent, reasoning = '') {
+  finishStreamingMessage(messageId, user, fullContent, reasoning = '', questionId) {
     // 移除流式标记，但保留消息元素
     const msgDiv = this.forgetStream(messageId);
     if (msgDiv) {
@@ -153,6 +153,7 @@ class StreamingMessageView {
     const cleanContent = fullContent.trim();
     const messageData = this.ui.createMessageData(user, cleanContent, Date.now());
     messageData.localNakoMessageId = messageId;
+    if (questionId) messageData.questionId = questionId;
     this.ui.messages.push(messageData);
     this.ui.localNakoMessages.set(messageId, {
       message: messageData,
@@ -171,7 +172,7 @@ class StreamingMessageView {
         this.ui.localNakoMessages.delete(messageId);
         continue;
       }
-      if (local.senderId !== data.sender.id || message.user !== data.name || message.text !== data.message) continue;
+      if (message.questionId !== data.questionId || local.senderId !== data.sender.id || message.user !== data.name || message.text !== data.message) continue;
 
       this.ui.localNakoMessages.delete(messageId);
       const preview = this.ui.elements.chatlog.querySelector(`[data-local-nako-message-id="${messageId}"]`);
@@ -187,8 +188,10 @@ class StreamingMessageView {
       }
       message.timestamp = data.timestamp;
       message.sender = data.sender;
+      if (data.questionId) Object.assign(message, MessagePolicy.metadata(data));
       delete message.localNakoMessageId;
-      this.ui.saveMessageToStorage({ user: message.user, text: message.text, timestamp: message.timestamp, sender: message.sender });
+      this.ui.saveMessageToStorage({ user: message.user, text: message.text, timestamp: message.timestamp, sender: message.sender,
+        ...(data.questionId ? MessagePolicy.metadata(data) : {}) });
 
       if (this.ui.messageBuild) {
         // A detached row may still contain the provisional timestamp/sender.

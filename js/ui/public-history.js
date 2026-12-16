@@ -24,8 +24,16 @@ class PublicChatHistory {
     ui.eventBus.on('room:history-page', page => {
       if (!ui.managedChat && page.roomname === ui.currentRoom) this.merge(page.messages, page.before);
     });
+    ui.eventBus.on('room:changes', page => {
+      if (!ui.managedChat && page.roomname === ui.currentRoom) this.apply(page);
+    });
+    window.addEventListener('storage', event => {
+      if (ui.managedChat || !ui.currentRoom || event.key !== ui.storage?.storageKeyMessages(ui.currentRoom)) return;
+      const changes = ui.storage.loadMessages(ui.currentRoom).filter(m => m.recalled || m.version || m.unverified);
+      this.apply({ changes }, true);
+    });
     for (const event of ['room:changed', 'session:unavailable', 'room:left']) ui.eventBus.on(event, () => {
-      this.state = {}; this.restore = null; this.armed = false; this.render();
+      this.state = {}; this.restore = null; this.armed = false; this.oldest = 0; this.render();
     });
   }
   mount() {
@@ -61,15 +69,50 @@ class PublicChatHistory {
       }
     }
   }
+  apply({ changes, floor, verifiedAt, oldest }, fromStorage = false) {
+    const ui = this.ui, room = ui.currentRoom;
+    if (verifiedAt) this.oldest = oldest;
+    const byTime = new Map(changes.map(row => [row.timestamp, row]));
+    let verified = 0;
+    try { verified = Number(localStorage.getItem('nightcord-verified:' + room)) || 0; } catch {}
+    const changed = [];
+    for (const msg of ui.messages) {
+      if (msg.localNakoMessageId || msg.user === '系统' || msg.recalled) continue;
+      let data = byTime.get(msg.timestamp);
+      if (!data && msg.timestamp <= floor && msg.timestamp + MessagePolicy.EDIT_MS > verified) data = { unverified: true };
+      const reverified = msg.unverified && !fromStorage && data?.message !== undefined && !data.unverified && (data.version || 0) >= (msg.version || 0);
+      if (!data || !reverified && !MessagePolicy.newer(msg, data)) continue;
+      if (data.unverified && msg.timestamp + MessagePolicy.EDIT_MS <= verified) continue;
+      Object.assign(msg, MessagePolicy.metadata(data), { text: data.recalled || data.unverified ? '' : data.message ?? data.text });
+      if (!data.unverified) delete msg.unverified;
+      changed.push(msg);
+    }
+    if (changed.length) {
+      for (const [id, local] of ui.localNakoMessages) {
+        if (changed.some(msg => (msg.recalled || msg.unverified) && msg.timestamp === local.message.questionId)) {
+          ui.localNakoMessages.delete(id); ui.messages = ui.messages.filter(m => m !== local.message);
+        }
+      }
+      if (!fromStorage && ui.storage) {
+        const updates = new Map(changed.map(({ avatar, color, ...msg }) => [msg.timestamp, msg]));
+        ui.storage.saveMessages(room, ui.storage.loadMessages(room).map(m => updates.get(m.timestamp) || m), updates);
+      }
+      for (const msg of changed) ui.messageActions?.changed(msg);
+      ui.eventBus.emit('messages:revised', { roomname: room, messages: changed });
+      this.capture(); ui.renderMessages(); ui.sidebarFeatures?.scheduleRefresh();
+    }
+    if (verifiedAt > verified) try { localStorage.setItem('nightcord-verified:' + room, String(verifiedAt)); } catch {}
+  }
   merge(rows, before = false) {
     const ui = this.ui;
+    if (rows.some(row => row.version || row.unverified || row.recalled) || ui.messages.some(m => m.unverified)) this.apply({ changes: rows });
     const existing = new Set(ui.messages.filter(m => m.user !== '系统' && !m.localNakoMessageId).map(m => m.timestamp));
     const added = [];
     for (const data of rows) {
       if (data.name === '系统' || existing.has(data.timestamp)) continue;
       existing.add(data.timestamp);
       if (!before && data.isNako && ui.confirmLocalNakoMessage(data)) continue;
-      added.push({ ...ui.createMessageData(data.name, data.message, data.timestamp), profile: data.user, sender: data.sender });
+      added.push({ ...ui.createMessageData(data.name, data.message, data.timestamp), profile: data.user, sender: data.sender, ...MessagePolicy.metadata(data) });
     }
     if (!added.length) return;
     added.sort((a, b) => a.timestamp - b.timestamp);
@@ -87,7 +130,7 @@ class PublicChatHistory {
     if (ui.storage) {
       const cached = ui.storage.loadMessages(ui.currentRoom) || [];
       const merged = new Map(cached.filter(m => m.user !== '系统').map(m => [m.timestamp, m]));
-      for (const m of added) merged.set(m.timestamp, { user: m.user, text: m.text, timestamp: m.timestamp, profile: m.profile, sender: m.sender });
+      for (const m of added) merged.set(m.timestamp, { user: m.user, text: m.text, timestamp: m.timestamp, profile: m.profile, sender: m.sender, ...MessagePolicy.metadata(m) });
       const messages = [...merged.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-2000);
       ui.storage.saveMessages(ui.currentRoom, messages);
       ui.storage.setLastMsgTimestamp(ui.currentRoom, Math.max(ui.storage.getLastMsgTimestamp(ui.currentRoom), messages.at(-1)?.timestamp || 0));

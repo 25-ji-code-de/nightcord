@@ -293,8 +293,8 @@ class ChatNotifications {
     const message = this.ui.messageIndex?.get(Number.isNaN(url) ? timestamp : url)
       || this.ui.messageIndex?.get(timestamp);
     if (!message?.scrollIntoView) return false;
+    if (this.ui.directMessageView?.close(false, () => this._jumpTo(timestamp)) === false) return false;
     this.ui.sidebarFeatures?.close(false);
-    this.ui.directMessageView?.close(false);
     this.ui.friendsView?.close(false);
     this.ui.messageFolds?.reveal(message);
     message.scrollIntoView({ block: 'center' });

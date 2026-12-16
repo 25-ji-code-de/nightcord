@@ -7,7 +7,7 @@ return class SidebarMessages {
   constructor(sidebar) { this.sidebar = sidebar; }
 
   messages() {
-    return this.sidebar.ui.messages.filter(message => message.user !== '系统' && !message.localNakoMessageId
+    return this.sidebar.ui.messages.filter(message => message.user !== '系统' && !message.localNakoMessageId && !message.recalled && !message.unverified
       && Number.isFinite(message.timestamp) && typeof message.text === 'string');
   }
 
@@ -20,7 +20,7 @@ return class SidebarMessages {
         && cached.room === ui.currentRoom && cached.userId === user.id && cached.name === user.displayName) return cached.value;
     const seen = new Set();
     const history = this.messages();
-    const messages = new Map(history.map(message => [Number(message.replyKey || message.timestamp), message]));
+    const messages = new Map(ui.messages.map(message => [Number(message.replyKey || message.timestamp), message]));
     const value = history.filter(message => {
       const key = messageKey(message);
       if (!message.profile?.id || message.profile.id === user.id || message.sender || seen.has(key)

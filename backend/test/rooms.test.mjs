@@ -117,6 +117,36 @@ test('WS sends stay local; dedupe, conflicts, replies, history, archive and rene
   await delay(1000); const renewed=await a.command('auth',{accessToken:'alice'}); assert.equal(renewed.type,'ready'); assert.equal(renewed.messages,undefined);
 });
 
+test('room revisions bind sender, operation, version, immutable reply and original time', async t => {
+  const f = await fixture(t), id = await f.create();
+  await f.room(id).handle(profiles.bob, 'join', {});
+  const a = await f.connect(id, 'alice'), b = await f.connect(id, 'bob');
+  const send = (client, text, extra = {}) => client.command('send', { clientMessageId: crypto.randomUUID(), text, ...extra });
+  const revise = async (client, action, version, parts, operationId = crypto.randomUUID()) => {
+    await delay(95); return client.command('revision', { target: 1, action, version, parts, operationId });
+  };
+  await send(b, 'first');
+  assert.equal((await revise(a, 'recall', 0)).code, 'not_sender');
+  const op = crypto.randomUUID();
+  assert.equal((await revise(b, 'edit', 0, ['second'], op)).current.version, 1);
+  assert.equal((await revise(b, 'edit', 0, ['second'], op)).current.version, 1);
+  assert.equal((await revise(b, 'edit', 0, ['third'])).code, 'version_conflict');
+  assert.equal((await send(a, 'reply', { replyTo: 1, replyVersion: 0 })).message.replyVersion, 0);
+  for (let i = 1; i < 5; i++) assert.equal((await revise(b, 'edit', i, ['edit ' + i])).current.version, i + 1);
+  assert.equal((await revise(b, 'edit', 5, ['another'])).code, 'edit_limit');
+  assert.deepEqual((await revise(a, 'versions')).versions.map(v => v.version), [5,4,3,2,1,0]);
+  assert.equal((await revise(b, 'recall', 5)).current.recalled, true);
+  assert.equal((await revise(a, 'versions')).code, 'history_unavailable');
+  assert.equal((await revise(b, 'edit', 5, ['late'])).code, 'message_recalled');
+  const page = await a.command('history', { afterSeq: 2, changesAfter: 0 });
+  assert.deepEqual(page.messages, []); assert.equal(page.changes[0].recalled, true);
+  const db = await f.storage(id);
+  assert.deepEqual(await db.exec('SELECT * FROM message_versions'), []);
+  await db.exec('UPDATE messages SET timestamp=? WHERE seq=2', Date.now() - 900000);
+  await delay(95);
+  assert.equal((await a.command('revision', { target: 2, version: 0, action: 'edit', parts: ['late'], operationId: crypto.randomUUID() })).code, 'operation_expired');
+});
+
 test('managed rooms reject the third repeat and preserve idempotent retries', async t => {
   const f = await fixture(t), id = await f.create();
   const a = await f.connect(id, 'alice');

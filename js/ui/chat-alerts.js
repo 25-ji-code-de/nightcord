@@ -8,6 +8,7 @@ class ChatAlerts {
     this.sounds = new AlertSounds();
     this.banner = new AlertBanner(this);
     this.scope = this.preferences.key();
+    this.unreadMessages = new Map();
     this.seen = new Set(); this.presence = new Map(); this.transitions = new Map();
     this.recent = []; this.unread = 0; this.generation = 0; this.lastSound = 0;
     this.delivery = new AlertDelivery(() => ({ scope: this.preferences.key(), viewing: this.viewing() }));
@@ -74,7 +75,24 @@ class ChatAlerts {
     this.presence = new Map(this.ui.roster.filter(entry => entry.profile?.id).map(entry => [entry.profile.id, true]));
     this.delivery.announce();
   }
+  get unread() { return this.count || 0; }
+  set unread(value) { this.count = value; if (!value) this.unreadMessages.clear(); }
+  revised(message) {
+    const gone = message.recalled || message.unverified;
+    const ts = message.timestamp, banner = this.banner;
+    if (gone && this.unreadMessages.delete(ts)) {
+      this.unread = Math.max(0, this.unread - 1);
+      const position = this.ui.readingPosition;
+      if (position?.firstUnread?.timestamp === ts) position.firstUnread = this.unreadMessages.values().next().value || null;
+      this.renderUnread();
+    }
+    if (banner.message?.timestamp !== ts) return;
+    if (gone || !this.reasons(message).includes(banner.kindName)) { banner.dismiss(); return; }
+    clearTimeout(banner.liveTimer); banner.live.textContent = '';
+    banner.message = message; banner.summary.textContent = banner.preview(message);
+  }
   receive(data) {
+    if (data.recalled || data.unverified) return;
     if (!this.ready || !this.ui.mentionsReady || data.isNako || data.repeated
         || this.ui.messageFolds?.repeated({ timestamp: data.timestamp, seq: data.seq })) return;
     const message = { text: data.message, profile: data.user, sender: data.sender, timestamp: data.timestamp, user: data.name };
@@ -83,6 +101,7 @@ class ChatAlerts {
     this.seen.add(data.timestamp);
     if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value);
     if (!this.viewing()) {
+      this.unreadMessages.set(data.timestamp, { timestamp: data.timestamp, seq: data.seq });
       this.unread++;
       this.ui.readingPosition?.receive(data);
       this.renderUnread();
@@ -167,8 +186,8 @@ class ChatAlerts {
     } else this.banner.show(text, message, kind);
   }
   jump(message) {
+    if (this.ui.directMessageView?.close(false, () => this.jump(message)) === false) return;
     this.ui.sidebarFeatures?.close(false);
-    this.ui.directMessageView?.close(false);
     const target = this.ui.messageIndex.get(Number(message.timestamp));
     if (!target) { this.ui.sidebarFeatures?.open('inbox'); return; }
     if (this.ui.sidebarFeatures && this.reasons(message).some(kind => kind !== 'message')) {
@@ -187,8 +206,8 @@ class ChatAlerts {
       this.unreadButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14m-5-5 5 5 5-5"/></svg>';
       this.unreadButton.prepend(this.unreadLabel);
       this.unreadButton.addEventListener('click', () => {
+        if (this.ui.directMessageView?.close(false, () => this.unreadButton.click()) === false) return;
         this.ui.sidebarFeatures?.close(false);
-        this.ui.directMessageView?.close(false);
         this.ui.readingPosition?.latest();
         const log = this.ui.elements.chatlog;
         log.scrollTop = log.scrollHeight; this.ui.isAtBottom = true; this.unread = 0;

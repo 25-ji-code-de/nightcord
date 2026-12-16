@@ -125,6 +125,10 @@ test('收到角色消息时显示为真实发送者转发，但不当作 AI 消�
   assert.equal(data.sender.id, user.id);
   assert.equal(data.isNako, false);
   assert.equal(data.isRoleplay, true);
+  const placeholder = instance.decodeMessage({ name: 'Alice', message: '', timestamp: 10, user, recalled: true, forwardedAs: '[角色:K]' });
+  assert.equal(placeholder.name, 'K');
+  assert.equal(placeholder.sender.id, user.id);
+  assert.equal(placeholder.message, '');
 });
 
 test('AI 前缀优先，非语C与普通消息不受影响', () => {

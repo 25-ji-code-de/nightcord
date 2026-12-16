@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { MessagePolicy } from '../js/services/message-policy.js';
 import { setImmediate } from 'node:timers/promises';
 
 const source = readFileSync(new URL('../js/services/direct-messages.js', import.meta.url), 'utf8');
@@ -12,7 +13,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const conversation = { id: 'room', ownerId: 'sekai:alice', peer: { id: 'sekai:bob' }, version: 1, state: 'accepted', lastSeq: 1, incoming: 1, hidden: false, readSeq: 0, unread: 1 };
 const message = seq => ({ seq, senderId: 'sekai:bob', text: 'Message ' + seq, kind: 'text', clientMessageId: 'remote-' + seq, timestamp: seq });
 async function fixture(t, handler) {
-  const context = vm.createContext({ console, crypto, setTimeout, clearTimeout, AbortController, AbortSignal, Response });
+  const context = vm.createContext({ MessagePolicy, console, crypto, setTimeout, clearTimeout, AbortController, AbortSignal, Response });
   const { Manager, Bus } = vm.runInContext(busSource + '\n' + source + '\n({ Manager: DirectMessageManager, Bus: EventBus })', context);
   const bus = new Bus();
   const manager = new Manager({ eventBus: bus, getAccessToken: async () => 'alice', fetcher: async (url, opts) =>

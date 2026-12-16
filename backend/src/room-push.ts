@@ -31,17 +31,25 @@ export class RoomPush {
     private allowed: (owner: string) => boolean, private readers: () => Set<string>) {
     this.initialized = !!ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='room_push_watch'").toArray().length;
     if (this.initialized) {
+      this.sources();
       this.refresh();
       this.budget = this.sql.exec<{ day: string; attempts: number }>('SELECT day,attempts FROM room_push_budget WHERE id=1').toArray()[0] || this.budget;
     }
   }
   private get sql() { return this.ctx.storage.sql; }
+  private sources() {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS room_push_sources (
+      endpoint TEXT NOT NULL REFERENCES room_push_pending(endpoint) ON DELETE CASCADE,
+      target INTEGER NOT NULL, reasons INTEGER NOT NULL, PRIMARY KEY(endpoint,target))`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS room_push_target ON room_push_sources(target)');
+  }
   private refresh() { this.active = !!this.sql.exec('SELECT 1 FROM room_push_watch LIMIT 1').toArray().length; }
   private initialize() {
     if (this.initialized) return;
     this.sql.exec('CREATE TABLE room_push_watch (endpoint TEXT PRIMARY KEY, device TEXT NOT NULL, owner TEXT NOT NULL, room TEXT NOT NULL, name TEXT NOT NULL, preferences TEXT NOT NULL, expires_at INTEGER NOT NULL, next_at INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE room_push_pending (endpoint TEXT PRIMARY KEY, due INTEGER NOT NULL, attempts INTEGER NOT NULL, queued_at INTEGER NOT NULL)');
     this.sql.exec('CREATE INDEX room_push_due ON room_push_pending(due)');
+    this.sources();
     this.sql.exec('CREATE TABLE room_push_budget (id INTEGER PRIMARY KEY CHECK(id=1), day TEXT NOT NULL, attempts INTEGER NOT NULL)');
     this.initialized = true;
   }
@@ -67,15 +75,45 @@ export class RoomPush {
     this.sql.exec('DELETE FROM room_push_pending WHERE endpoint=?', endpoint);
     this.refresh();
   }
-  enqueue(sender: string, text: string, lookupReply: (id: number) => string | undefined, replyTo?: number) {
+  enqueue(sender: string, text: string, lookupReply: (id: number) => string | undefined, replyTo?: number, target?: number) {
     if (!this.active || !pushConfigured(this.env)) return false;
     if (this.budget.day === new Date().toISOString().slice(0, 10) && this.budget.attempts >= 500) return false;
     const now = Date.now();
-    // Already pending endpoints are excluded: a burst creates one write, not one per message.
-    const watches = this.sql.exec<Watch>(`SELECT w.* FROM room_push_watch w LEFT JOIN room_push_pending p USING(endpoint)
-      WHERE p.endpoint IS NULL AND w.owner!=? AND w.expires_at>?`, sender, now).toArray();
+    const watches = this.sql.exec<Watch & { pending: number }>(`SELECT w.*,p.endpoint IS NOT NULL AS pending FROM room_push_watch w LEFT JOIN room_push_pending p USING(endpoint)
+      WHERE w.owner!=? AND w.expires_at>?`, sender, now).toArray();
     if (!watches.length) return false;
     const reading = this.readers();
+    const reasons = this.classify(text, lookupReply, replyTo);
+    let added = false;
+    for (const watch of watches) {
+      const prefs: RoomPushPreferences = JSON.parse(watch.preferences);
+      if (prefs.pausedUntil > now || reading.has(watch.owner + '\n' + watch.device)) continue;
+      const kinds = reasons(watch, prefs);
+      if (!kinds) continue;
+      if (!watch.pending) {
+        this.sql.exec('INSERT INTO room_push_pending VALUES(?,?,0,?)', watch.endpoint, Math.max(now + 15000, watch.next_at), now);
+        added = true;
+      }
+      if (target) this.sql.exec('INSERT OR IGNORE INTO room_push_sources VALUES(?,?,?)', watch.endpoint, target, kinds);
+    }
+    return added;
+  }
+  // Revisions can only subtract existing reasons, never create a new notification.
+  revise(target: number, text: string | null) {
+    if (!this.initialized) return;
+    const rows = this.sql.exec<Watch & { reasons: number }>(`SELECT w.*,s.reasons FROM room_push_sources s
+      JOIN room_push_watch w USING(endpoint) WHERE s.target=?`, target).toArray();
+    if (!rows.length) return;
+    const classify = text === null ? null : this.classify(text, () => undefined);
+    for (const row of rows) {
+      // A reply is immutable. Removing a mention can't turn it into an ordinary message.
+      if (classify && (row.reasons & (classify(row, JSON.parse(row.preferences)) | 2))) continue;
+      this.sql.exec('DELETE FROM room_push_sources WHERE endpoint=? AND target=?', row.endpoint, target);
+      this.sql.exec(`DELETE FROM room_push_pending WHERE endpoint=? AND NOT EXISTS
+        (SELECT 1 FROM room_push_sources WHERE endpoint=?)`, row.endpoint, row.endpoint);
+    }
+  }
+  private classify(text: string, lookupReply: (id: number) => string | undefined, replyTo?: number) {
     // Parse once per message, and never interpret quoted/code examples as mentions.
     const clean = text.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/`[^`\n]*`|^\s*>.*$/gm, '');
     const mentions = new Set<string>(), replies = new Set<string>(); let everyone = false;
@@ -92,16 +130,11 @@ export class RoomPush {
     }
     const named = (name: string) => !!name && new RegExp('(^|[\\s\\p{P}\\p{S}])@' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_-])', 'iu').test(plain);
     everyone ||= named('everyone');
-    let added = false;
-    for (const watch of watches) {
-      const prefs: RoomPushPreferences = JSON.parse(watch.preferences);
-      if (prefs.pausedUntil > now || reading.has(watch.owner + '\n' + watch.device)) continue;
+    return (watch: Watch, prefs: RoomPushPreferences) => {
       const mention = mentions.has(watch.owner) || named(watch.name), reply = replies.has(watch.owner);
-      if (!(mention && prefs.mention || reply && prefs.reply || everyone && prefs.everyone || !mention && !reply && !everyone && prefs.message)) continue;
-      this.sql.exec('INSERT OR IGNORE INTO room_push_pending VALUES(?,?,0,?)', watch.endpoint, Math.max(now + 15000, watch.next_at), now);
-      added = true;
-    }
-    return added;
+      return (mention && prefs.mention ? 1 : 0) | (reply && prefs.reply ? 2 : 0) | (everyone && prefs.everyone ? 4 : 0)
+        | (!mention && !reply && !everyone && prefs.message ? 8 : 0);
+    };
   }
   next(): number | null {
     return this.initialized ? this.sql.exec<{ due: number | null }>('SELECT MIN(due) AS due FROM room_push_pending').one().due : null;

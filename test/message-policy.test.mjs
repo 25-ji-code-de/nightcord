@@ -3,6 +3,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MessagePolicy as policy } from '../js/services/message-policy.js';
 
+test('only prose gaps are editable, preserving consecutive attachments, replies and character identity', () => {
+  const img = '<$SEKAI:Image:name=photo:a>', file = '<$SEKAI:Files:name=report:b>';
+  const text = '[角色:雪]' + img + file + '初稿';
+  assert.deepEqual(policy.layout(text).parts, ['', '', '初稿']);
+  assert.equal(policy.edit(text, ['前', '中', '后']).text, '[角色:雪]前' + img + '中' + file + '后');
+  assert.equal(policy.edit(text, ['', '', ' ']).code, 'empty_message');
+  assert.equal(policy.edit(text, ['', file, '替换']).code, 'invalid_parts');
+  assert.equal(policy.edit(text, ['', '', 'x'.repeat(240)]).code, 'message_too_long');
+  for (const attachment of [img, file, '[stamp123]', '[stamp:123]']) assert.equal(policy.edit(attachment, ['x', '']).code, 'not_editable');
+  for (const next of ['[角色:别人]x', '<$SEKAI:Reply::3>x', '/nako x', '[Nako]x']) assert.equal(policy.edit('x', [next]).code, 'invalid_parts');
+  assert.equal(policy.edit('a', ['@someone']).code, 'new_mention');
+  assert.equal(policy.edit('@someone', ['@other']).code, 'new_mention');
+  for (const text of ['name@example.com', '`@someone`', 'https://example.org/@someone']) assert.equal(policy.edit('a', [text]).text, text);
+});
+
 test('emoji folding counts graphemes, not UTF-16 units, numbers or protocol metadata', () => {
   assert.deepEqual(policy.analyze('💃🏻👨‍👩‍👧‍👦🇨🇳1️⃣'), { length: 4, emojis: 4, lines: 1, reason: null });
   assert.equal(policy.analyze('今天很开心😊').reason, null);

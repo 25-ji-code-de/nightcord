@@ -5,8 +5,8 @@ import vm from 'node:vm';
 import { readBrowserScript } from '../scripts/browser-source.mjs';
 
 function fixture() {
-  const context = vm.createContext({ console, TextEncoder, TextDecoder, atob, btoa });
-  for (const file of ['event-bus.js', 'js/services/message-commands.js', 'js/services/ai-conversation.js', 'js/renderer/resources.js', 'js/renderer/parser.js']) {
+  const context = vm.createContext({ console, TextEncoder, TextDecoder, atob, btoa, crypto, setTimeout: (...args) => setTimeout(...args).unref() });
+  for (const file of ['event-bus.js', 'js/services/message-policy.js', 'js/services/message-commands.js', 'js/services/ai-conversation.js', 'js/renderer/resources.js', 'js/renderer/parser.js']) {
     vm.runInContext(readBrowserScript(file), context);
   }
   const bus = vm.runInContext('new EventBus()', context);
@@ -61,6 +61,26 @@ test('AI commands run once after successful broadcast and never on incoming mess
   h.reject();
   assert.equal(h.commands.submit('/nako 再见'), false);
   assert.equal(h.asks.length, 1);
+});
+
+test('AI starts on the matching echo, cancellation drops the late answer and stale history', () => {
+  const h = fixture(), calls = [], cancelled = [], sent = [];
+  const Conversation = vm.runInContext('AIConversation', h.context);
+  const conversation = new Conversation({ eventBus: h.bus, aiConfig: h.aiConfig, getUsername: () => 'Me',
+    getRoom: () => 'one', getUser: () => ({ id: 'me' }), settings: { getItem: () => 0 },
+    ask: (prompt, options) => calls.push(options.questionId), cancel: id => cancelled.push(id), send: text => sent.push(text) });
+  h.commands.confirmQuestion = true;
+  assert.equal(h.commands.submit('/nako 你好'), true);
+  assert.deepEqual(calls, []);
+  const echo = { name: 'Me', user: { id: 'me' }, timestamp: 123, questionId: 123, clientMessageId: h.asks[0].clientMessageId, message: '/nako 你好' };
+  h.bus.emit('message:received', echo); h.bus.emit('message:received', echo);
+  assert.deepEqual(calls, [123]);
+  h.bus.emit('nako:stream:start', { questionId: 123, messageId: 'stream' });
+  h.bus.emit('messages:revised', { roomname: 'one', messages: [{ timestamp: 123, version: 1, recalled: true, text: '' }] });
+  h.bus.emit('room:history-page', { roomname: 'one', messages: [echo] });
+  h.bus.emit('nako:stream:end', { questionId: 123, messageId: 'stream', fullContent: 'late' });
+  assert.deepEqual(cancelled, ['stream']); assert.deepEqual(sent, []);
+  assert.equal(conversation.getRecentHistory().length, 0);
 });
 
 test('clear resets context locally and requests input clearing without broadcasting', () => {

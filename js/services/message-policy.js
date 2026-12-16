@@ -5,6 +5,82 @@ class MessagePolicy {
   static PERSONAL_LIMIT = 2;
   static GROUP_MESSAGES = 8;
   static GROUP_SENDERS = 4;
+  static EDIT_MS = 15 * 60000;
+  static RECALL_MS = 5 * 60000;
+  static EDIT_LIMIT = 5;
+
+  // The wire representation belongs to the server. Only the gaps between
+  // immutable tokens are submitted by the editor, including empty end gaps.
+  static layout(text, plain = false) {
+    const locks = [], parts = [''];
+    const prefix = plain ? '' : /^\[(?:角色:[^\[\]\r\n]+|Nako|Asagi|Miku|汤川唯)\]/.exec(text)?.[0] || '';
+    const source = text.slice(prefix.length);
+    if (plain) return { parts: [source], locks, prefix, ai: false };
+    let ai = !!prefix && !prefix.startsWith('[角色:') || /^\/(?:nako|asagi|miku|yui)(?:\s|$)/i.test(source);
+    for (const token of this.tokens(source)) {
+      const raw = token.raw ?? token.content;
+      if (token.type === 'text' && /(?:^|[\s\p{P}\p{S}])@(?:Nako|Asagi|Miku|汤川唯)(?![\p{L}\p{N}_-])/iu.test(raw.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/[^\s<>]+/g, ''))) ai = true;
+      if (token.sekaiType === 'mention' && token.desc?.type?.toLowerCase() === 'ai') ai = true;
+      if (/^(?:reply|re|stamp|sticker|img|image|file|files|audio|music|embed)$/.test(token.sekaiType)) {
+        locks.push({ raw, type: token.sekaiType, name: token.desc?.name || token.metadata?.[0] || token.sekaiType, id: token.payload ?? token.data });
+        parts.push('');
+      } else if (token.type === 'text') {
+        for (const bit of raw.split(/(\[(?:stamp\d+|[a-z0-9]+_[^\]\n]+)\])/gi)) {
+          if (/^\[(?:stamp\d+|[a-z0-9]+_[^\]\n]+)\]$/i.test(bit)) {
+            locks.push({ raw: bit, type: 'sticker', name: '贴纸' }); parts.push('');
+          } else parts[parts.length - 1] += bit;
+        }
+      } else parts[parts.length - 1] += raw;
+    }
+    return { parts, locks, prefix, ai };
+  }
+
+  static targets(text) {
+    const targets = [];
+    for (const part of this.tokens(text)) {
+      if (part.sekaiType === 'mention') targets.push('token:' + part.raw);
+      if (part.type !== 'text') continue;
+      const prose = part.content.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/[^\s<>]+/g, ' ');
+      for (const match of prose.matchAll(/(?:^|[\s\p{P}\p{S}])@([\p{L}\p{N}_-]+)/giu)) targets.push('@' + match[1].toLowerCase());
+    }
+    return targets;
+  }
+
+  static edit(text, parts, plain = false) {
+    const base = this.layout(text, plain);
+    if (base.ai || !base.parts.join('').trim()) return { code: 'not_editable' };
+    if (!Array.isArray(parts) || parts.length !== base.parts.length || parts.some(part => typeof part !== 'string')) return { code: 'invalid_parts' };
+    if (!parts.join('').trim()) return { code: 'empty_message' };
+    const next = base.prefix + parts.map((part, i) => part + (base.locks[i]?.raw || '')).join('');
+    if (next.length > 256) return { code: 'message_too_long' };
+    const layout = this.layout(next, plain);
+    if (layout.ai || layout.prefix !== base.prefix || JSON.stringify(layout.locks) !== JSON.stringify(base.locks)
+      || (!plain && /^\/clear$/i.test(next.trim()))) return { code: 'invalid_parts' };
+    if (plain) return { text: next };
+    const allowed = this.targets(text);
+    for (const target of this.targets(next)) {
+      const i = allowed.indexOf(target);
+      if (i < 0) return { code: 'new_mention' };
+      allowed.splice(i, 1);
+    }
+    return { text: next };
+  }
+
+  static newer(current, next) {
+    if (!current) return true;
+    if (current.recalled) return false;
+    // A newer cached version does not close a gap in the server's change log.
+    if (current.unverified) return !!next.recalled;
+    return !!next.recalled || !!next.unverified || (next.version || 0) > (current.version || 0);
+  }
+
+  static metadata(data) {
+    const result = {};
+    for (const key of ['version', 'recalled', 'unverified', 'editedAt', 'replyVersion', 'replyVersions', 'questionId', 'questionAt', 'isNako', 'isRoleplay']) {
+      if (data?.[key] || key === 'replyVersion' && data?.replyVersion === 0) result[key] = data[key];
+    }
+    return result;
+  }
   static segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
   static emoji = /\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u;
 

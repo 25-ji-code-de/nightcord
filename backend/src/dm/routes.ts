@@ -47,14 +47,14 @@ export async function dmRoute(request: Request, env: ChatEnv, origin: string): P
       const initialized = unwrap(await env.DM_ROOMS.getByName(id).handle(user, 'initialize', {}, { id, peer }));
       return unwrap(await inbox.handle(user, 'get', { id }, initialized.conversation as Snapshot));
     }
-    const match = /^\/api\/dm\/conversations\/([a-f0-9]{64})(?:\/(messages|accept|reject|refuse|hide|read|sync))?$/.exec(url.pathname);
+    const match = /^\/api\/dm\/conversations\/([a-f0-9]{64})(?:\/(messages|revision|accept|reject|refuse|hide|read|sync))?$/.exec(url.pathname);
     if (!match) return fail('not_found', 404);
     const [, id, action] = match;
     const room = env.DM_ROOMS.getByName(id);
     if (request.method === 'GET') {
       if (action === 'messages') {
         const params: Record<string, unknown> = {};
-        for (const key of ['before', 'after']) if (url.searchParams.has(key)) params[key] = Number(url.searchParams.get(key));
+        for (const key of ['before', 'after', 'changesAfter']) if (url.searchParams.has(key)) params[key] = Number(url.searchParams.get(key));
         return unwrap(await room.handle(user, 'history', params));
       }
       if (action) return fail('method_not_allowed', 405);
@@ -66,8 +66,9 @@ export async function dmRoute(request: Request, env: ChatEnv, origin: string): P
       return unwrap(await inbox.handle(user, action, action === 'hide'
         ? { id, hidden: input.hidden } : { id, seq: checkpoint.seq, incoming: checkpoint.incoming }, checkpoint.conversation as Snapshot));
     }
-    if (!action || !['messages', 'accept', 'reject', 'refuse', 'sync'].includes(action)) return fail('not_found', 404);
+    if (!action || !['messages', 'revision', 'accept', 'reject', 'refuse', 'sync'].includes(action)) return fail('not_found', 404);
     const value = unwrap(await room.handle(user, action === 'messages' ? 'send' : action, input));
+    if (action === 'revision' && input.action === 'versions') return value;
     const own = unwrap(await inbox.handle(user, 'get', { id }, value.conversation as Snapshot));
     return { ...value, conversation: own.conversation, revision: own.revision };
   });

@@ -62,6 +62,7 @@ class NightcordManager {
     this.historyCursor = undefined;
     this.historyBefore = undefined;
     this.historyBuffer = new Map();
+    this.recentChanges = new Map();
     this.loadHistoryCursor = config.loadHistoryCursor;
     
     const createTransport = config.createTransport || (options => new WebSocketManager({
@@ -150,6 +151,7 @@ class NightcordManager {
     this.historyCursor = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : undefined;
     this.historyBefore = undefined;
     this.historyBuffer.clear();
+    this.recentChanges.clear();
     this.publishHistory({ available: false, moreBefore: false, truncated: false });
     this.wroteWelcomeMessages = false;
     this.roster.clear();
@@ -206,17 +208,29 @@ class NightcordManager {
    * @returns {boolean} 是否成功发送
    * @fires message:sent
    */
-  sendMessage(message) {
+  sendMessage(message, options = {}) {
     if (typeof message !== 'string' || !message.trim() || message.length > 256) {
       this.eventBus.emit('message:error', { error: '消息不能为空或超过 256 字符。' });
       return false;
     }
-    const clientMessageId = globalThis.crypto?.randomUUID?.();
-    if (this.wsManager.send({ message, ...(clientMessageId ? { clientMessageId } : {}) })) {
-      this.eventBus.emit('message:sent', { message });
+    const clientMessageId = options.clientMessageId || globalThis.crypto?.randomUUID?.();
+    if (this.wsManager.send({ message, ...options, ...(clientMessageId ? { clientMessageId } : {}) })) {
+      if (!options.answerTo) this.eventBus.emit('message:sent', { message });
       return true;
     }
     return false;
+  }
+
+  revision(input) {
+    this.revisions ||= new Map();
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.revisions.delete(requestId); reject(new Error('正在确认结果，请重新连接后核对。')); }, 12000);
+      this.revisions.set(requestId, { resolve, reject, timer });
+      if (!this.wsManager.send({ ...input, type: 'room:revision', requestId })) {
+        clearTimeout(timer); this.revisions.delete(requestId); reject(new Error('连接恢复后再试。'));
+      }
+    });
   }
 
   /**
@@ -274,6 +288,27 @@ class NightcordManager {
    * @fires message:received
    */
   handleMessage(data) {
+    if (data.type === 'room:revision') {
+      const task = this.revisions?.get(data.requestId);
+      if (!task) return;
+      clearTimeout(task.timer); this.revisions.delete(data.requestId);
+      if (data.code) task.reject(Object.assign(new Error(data.code), { code: data.code }));
+      else { if (data.current) this.handleMessage({ type: 'room:changes', changes: [data.current] }); task.resolve(data); }
+      return;
+    }
+    if (data.type === 'room:changes') {
+      // Changes can precede a live echo or an outstanding history page.
+      for (const row of data.changes) {
+        const old = this.recentChanges.get(row.timestamp);
+        if (old && !MessagePolicy.newer(old, row) && !(old.unverified && row.user && !row.unverified)) continue;
+        this.recentChanges.delete(row.timestamp);
+        this.recentChanges.set(row.timestamp, row);
+        if (this.recentChanges.size > 2000) this.recentChanges.delete(this.recentChanges.keys().next().value);
+      }
+      this.eventBus.emit('room:changes', { ...data, roomname: this.roomname,
+        changes: data.changes.map(row => row.user ? this.decodeMessage(row) : row) });
+      return;
+    }
     if (data.type === 'room:history') {
       if (data.initial && this.currentUser?.authenticated) {
         this.historySyncing = true;
@@ -352,8 +387,10 @@ class NightcordManager {
   }
 
   decodeMessage(data) {
+    const change = this.recentChanges.get(data.timestamp);
+    if (change && MessagePolicy.newer(data, change)) data = { ...data, ...change };
     // 检测是否是 Nako AI 消息
-    let message = data.message;
+    let message = data.recalled ? data.forwardedAs || '' : data.unverified ? '' : data.message || '';
     let isNakoMessage = false;
     let senderName = data.name;
 
@@ -376,7 +413,7 @@ class NightcordManager {
     // 但不是 AI，因此不参与 Nako 的预览确认与上下文逻辑。AI 前缀优先。
     let isRoleplayMessage = false;
     if (!isNakoMessage) {
-      const role = this.roleplay?.decode(message, this.roomname);
+      const role = this.roleplay?.decode(message, this.roomname, data.recalled);
       if (role) {
         isRoleplayMessage = true;
         message = role.text;
@@ -387,7 +424,9 @@ class NightcordManager {
 
     return {
       name: senderName,
-      message: message,
+      ...Object.fromEntries(['version','editedAt','recalled','unverified','questionId','questionAt','replyVersion','replyVersions','clientMessageId']
+        .filter(key => data[key] !== undefined).map(key => [key, data[key]])),
+      message: data.recalled ? '' : message,
       timestamp: data.timestamp,
       user: forwarded ? null : data.user,
       sender: forwarded ? data.user : null,
@@ -402,6 +441,8 @@ class NightcordManager {
     this.eventBus.emit('room:history-state', { ...this.historyState, roomname: this.roomname });
   }
   cancelHistory() {
+    this.revisions?.forEach(task => { clearTimeout(task.timer); task.reject(new Error('正在确认结果，请重新连接后核对。')); });
+    this.revisions?.clear();
     this.historyGeneration = (this.historyGeneration || 0) + 1;
     if (this.historyRequest) clearTimeout(this.historyRequest.timer);
     this.historyRequest?.reject(new Error('连接已变更。'));

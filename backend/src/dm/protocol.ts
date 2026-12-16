@@ -16,6 +16,7 @@ export type Snapshot = {
   id: string; ownerId: string; peer: Profile; version: number; state: RequestState;
   initiator: string | null; refuseIncoming: boolean; lastSeq: number; incoming: number;
   updatedAt: number; lastSenderId: string | null;
+  changeCursor?: number; recalledSeqs?: number[];
 };
 export function mode(env: DMSettings) { return env.DM_MODE === 'on' ? 'on' : env.DM_MODE === 'read-only' ? 'read-only' : 'off'; }
 export function available(env: DMSettings, write = false) {

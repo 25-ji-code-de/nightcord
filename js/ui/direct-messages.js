@@ -11,7 +11,10 @@ class DirectMessageView {
       ui.eventBus.on('dm:synced', () => { if (this.active && !this.panel?.hidden) void this.load(); }),
     ];
     this.navigation = event => {
-      if (event.target.closest('#navigation-chat, #navigation-channel, #navigation-members, #navigation-mentions, #navigation-search, #navigation-inbox, #navigation-tasks, #navigation-help')) this.close(false);
+      const target = event.target.closest('#navigation-chat, #navigation-channel, #navigation-members, #navigation-mentions, #navigation-search, #navigation-inbox, #navigation-tasks, #navigation-help');
+      if (target && this.close(false, () => target.click()) === false) {
+        event.preventDefault(); event.stopImmediatePropagation();
+      }
     };
     document.addEventListener('click', this.navigation, true);
     this.dismissMenus = event => {
@@ -94,6 +97,7 @@ class DirectMessageView {
     return () => version === this.viewVersion && gen === this.manager.generation;
   }
   changeView() {
+    this.ui.messageActions?.reset(true);
     this.viewVersion++; this.loadingActive = null; this.prepending = false; this.failedLoad = null;
     this.older.disabled = false; this.older.textContent = '加载更早的消息';
   }
@@ -201,6 +205,7 @@ class DirectMessageView {
     this.counter.textContent = this.input.value.length + ' / 256'; this.counter.hidden = this.input.value.length < 200;
   }
   showList(filter = 'all') {
+    if (this.ui.messageActions?.leave(true, () => this.showList(filter)) === false) return;
     this.changeView();
     this.flushReads();
     this.autocomplete.hideList();
@@ -209,6 +214,7 @@ class DirectMessageView {
     this.renderList(); this.renderThread(); (filter === 'all' ? this.title : this.listTitle).focus();
   }
   open(id) {
+    if (this.ui.messageActions?.leave(undefined, () => this.open(id)) === false) return;
     this.ui.friendsView?.close(false);
     this.ui.readingPosition?.leave();
     this.changeView(); this.dismissToast();
@@ -223,8 +229,9 @@ class DirectMessageView {
     this.render();
     if (!id) this.title.focus();
   }
-  close(restore = true) {
+  close(restore = true, resume = () => this.close(restore)) {
     if (this.panel.hidden) return;
+    if (this.ui.messageActions?.leave(true, resume) === false) return false;
     this.changeView();
     this.flushReads();
     this.panel.hidden = true; this.autocomplete.hideList();
@@ -241,6 +248,7 @@ class DirectMessageView {
     }
   }
   async start(peer, sourceType) {
+    if (this.ui.messageActions?.leave(undefined, () => this.start(peer, sourceType)) === false) return;
     this.open(); this.status.textContent = '正在打开会话…';
     const current = this.currentView();
     const conversation = [...this.manager.conversations.values()].find(item => item.peer.id === peer.id)
@@ -250,6 +258,7 @@ class DirectMessageView {
     this.render();
   }
   select(id) {
+    if (this.ui.messageActions?.leave(true, () => this.select(id)) === false) return;
     this.changeView();
     this.flushReads();
     this.dismissToast();
@@ -397,13 +406,13 @@ class DirectMessageView {
           const decisions = this.element('div', 'dm-request-decisions');
           const accept = this.button(item.state === 'rejected' ? '重新允许交流' : '接受请求', () => void this.attempt(async () => {
             const current = this.currentView();
-            await this.manager.action(item.id, 'accept');
+            await this.manager.action(item.id, 'accept', { requestSeq: item.lastSeq });
             if (current()) { this.filter = 'all'; this.renderList(); this.input.focus(); }
           }));
           accept.classList.add('dm-primary');
           accept.disabled = this.manager.mode !== 'on';
           if (item.state === 'pending') {
-            const reject = this.button('拒绝请求', () => void this.attempt(() => this.manager.action(item.id, 'reject')));
+            const reject = this.button('拒绝请求', () => void this.attempt(() => this.manager.action(item.id, 'reject', { requestSeq: item.lastSeq })));
             reject.classList.add('dm-secondary');
             reject.disabled = this.manager.mode !== 'on'; decisions.append(reject);
           }
@@ -422,7 +431,8 @@ class DirectMessageView {
     if (this.input.disabled) this.autocomplete.hideList();
     const messages = this.manager.messages.get(item.id) || [];
     const pending = this.manager.pending.get(item.id) || [];
-    const logSignature = JSON.stringify([item.id, item.hidden, item.state, this.manager.mode, messages.map(message => message.seq), pending]);
+    if (item.hidden) this.ui.messageActions?.reset(true);
+    const logSignature = JSON.stringify([item.id, item.hidden, item.state, this.manager.mode, messages.map(m => [m.seq, m.version, m.recalled]), pending]);
     if (logSignature !== this.logSignature) {
       this.logSignature = logSignature;
       const bottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 70;
@@ -431,10 +441,15 @@ class DirectMessageView {
       const nodes = [this.request];
       const appendMessage = (message, pending = false, grouped = false) => {
         const key = item.id + (pending ? ':pending:' + message.clientMessageId : ':message:' + message.seq);
-        const quote = message.replyTo && messages.find(saved => saved.seq === message.replyTo)?.text;
+        const quote = message.replyTo && messages.find(saved => saved.seq === message.replyTo);
         const signature = JSON.stringify([message, grouped, item.state, this.manager.mode, quote]);
         let row = existing.get(key);
+        if (row && !pending && message.version > Number(row.dataset.version)) {
+          this.ui.messageActions?.changed(message, item);
+          if (this.replyTo === message.seq) this.updateReply(message, item);
+        }
         if (row?.dataset.signature !== signature) row = this.message(message, item, pending, grouped);
+        row.dataset.version = message.version || 0;
         row.dataset.key = key; row.dataset.signature = signature; nodes.push(row);
       };
       if (!item.hidden) {
@@ -472,7 +487,7 @@ class DirectMessageView {
     this.markRead();
     const awaitingOwnSend = item.lastSenderId === this.manager.user?.id && this.manager.syncedSeq.has(item.id)
       && this.manager.pending.get(item.id)?.some(message => message.status === 'sending');
-    if (!this.panel.hidden && !item.hidden && !awaitingOwnSend && item.lastSeq > (this.manager.syncedSeq.get(item.id) || 0)
+    if (!this.panel.hidden && !item.hidden && !awaitingOwnSend && (item.lastSeq > (this.manager.syncedSeq.get(item.id) || 0) || this.manager.needsChanges(item.id))
       && !this.loadingActive && this.failedLoad !== item.id + ':' + item.lastSeq) void this.load();
   }
   message(message, conversation, pending = false, grouped = false) {
@@ -515,15 +530,17 @@ class DirectMessageView {
       this.ui.emojiService?.processElement(content);
     }
     surface.append(content); body.append(surface); row.append(body);
-    if (message.timestamp && conversation.state === 'accepted' && this.manager.mode === 'on') {
+    if (!pending && message.timestamp && !message.recalled && conversation.state === 'accepted' && this.manager.mode === 'on') {
       body.append(this.iconButton('回复此消息', 'reply', () => {
-        this.replyTo = message.seq;
-        this.reply.replaceChildren(this.icon('reply'), this.element('span', '', this.quote(message, conversation)),
-          this.iconButton('取消回复', 'close', () => { this.replyTo = null; this.reply.replaceChildren(); this.input.focus(); }));
+        this.replyTo = message.seq; this.replyVersion = message.version || 0;
+        this.updateReply(message, conversation);
         row.classList.remove('is-selected');
         this.input.focus();
-      }, 'dm-icon-button dm-reply-button'));
-      row.addEventListener('click', event => { if (!event.target.closest('button') && !window.getSelection()?.toString()) row.classList.toggle('is-selected'); });
+      }, 'dm-icon-button dm-reply-button dm-message-action'));
+    }
+    if (!pending && message.timestamp) {
+      this.ui.messageActions?.decorate(message, row, body, conversation);
+      row.addEventListener('click', event => { if (!event.target.closest('button,textarea,img,[role="button"]') && !window.getSelection()?.toString()) row.classList.toggle('is-selected'); });
     }
     if (!message.timestamp) {
       const meta = this.element('div', 'dm-message-meta');
@@ -533,7 +550,17 @@ class DirectMessageView {
     }
     return row;
   }
+  updateReply(message, conversation) {
+    const old = (message.version || 0) !== this.replyVersion;
+    const text = message.recalled ? '原消息已撤回，请移除引用后再发送' : old ? '原消息已修改' : this.quote(message, conversation);
+    this.reply.replaceChildren(this.icon('reply'), this.element('span', '', text));
+    if (old && !message.recalled) this.reply.append(this.button('改为引用最新版', () => {
+      this.replyVersion = message.version; this.updateReply(message, conversation);
+    }, 'revision-link'));
+    this.reply.append(this.iconButton('取消回复', 'close', () => { this.replyTo = null; this.reply.replaceChildren(); this.input.focus(); }));
+  }
   quote(message, conversation) {
+    if (message.recalled) return '原消息已撤回';
     const author = message.senderId === this.manager.user?.id ? '你' : conversation.peer.displayName;
     const text = message.kind === 'sticker' ? '[贴纸]' : this.ui.extractPlainTextForReply(this.ui.maskSpoilers(message.text));
     return author + '：' + text.replace(/\s+/g, ' ').slice(0, 70);
@@ -570,7 +597,10 @@ class DirectMessageView {
       const sticker = code && this.ui.stickerService?.getStickers().find(item => item.code === code);
       if (sticker) { content.kind = 'sticker'; content.text = sticker.category + '/' + sticker.label; }
     }
-    if (this.replyTo) content.replyTo = this.replyTo;
+    if (this.replyTo) {
+      if (this.manager.messages.get(this.active)?.find(m => m.seq === this.replyTo)?.recalled) return;
+      content.replyTo = this.replyTo; content.replyVersion = this.replyVersion;
+    }
     const id = this.active;
     this.input.value = ''; this.manager.drafts.delete(id); this.resizeInput();
     this.replyTo = null; this.reply.replaceChildren(); this.autoScroll = true; this.autocomplete.hideList();

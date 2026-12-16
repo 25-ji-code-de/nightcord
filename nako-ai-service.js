@@ -158,6 +158,7 @@ class NakoAIService {
 
     this.eventBus.emit('nako:stream:start', {
       messageId,
+      questionId: options.questionId,
       user: displayName,
       prompt,
       userId,
@@ -199,8 +200,10 @@ class NakoAIService {
 
         const { fullContent, fullReasoning, usage } = await this._processResponse(response, messageId);
 
+        if (abortController.signal.aborted) return;
         this.eventBus.emit('nako:stream:end', {
           messageId,
+          questionId: options.questionId,
           user: displayName,
           fullContent,
           reasoning: fullReasoning,
@@ -215,6 +218,7 @@ class NakoAIService {
       }
 
     } catch (error) {
+      if (abortController.signal.aborted && !this.activeRequests.has(messageId)) return;
       this.activeRequests.delete(messageId);
 
       const message =

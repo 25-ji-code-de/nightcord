@@ -13,7 +13,7 @@
 }
 
 /* Reply button */
-.message-reply-btn {
+.message-action {
   position: absolute;
   top: -12px;
   right: 12px;
@@ -35,16 +35,16 @@
   z-index: 10;
 }
 
-.message:focus-within .message-reply-btn,
-.message.is-reply-selected .message-reply-btn,
-.message.is-reply-swiping .message-reply-btn {
+.message:focus-within .message-action,
+.message.is-reply-selected .message-action,
+.message.is-reply-swiping .message-action {
   opacity: 1;
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .message:hover .message-reply-btn {
+  .message:hover .message-action {
     opacity: 1;
     transform: translateY(0) scale(1);
     pointer-events: auto;
@@ -53,7 +53,7 @@
 
 /* Keep the original floating control, with a larger invisible touch target. */
 @media (pointer: coarse) {
-  .message-reply-btn::before { content: ''; position: absolute; inset: -6px; }
+  .message-action::before { content: ''; position: absolute; inset: -6px; }
 }
 
 .message-swipe-hint {
@@ -84,10 +84,10 @@
   transform-origin: left;
 }
 @media (prefers-reduced-motion: reduce) {
-  .message-reply-btn { transition: none; }
+  .message-action { transition: none; }
 }
 
-.message-reply-btn:hover {
+.message-action:hover {
   background: #50476a; /* 悬停时变亮，呼应主体背景色 */
   color: #fff;
   border-color: #6d638a; /* 悬停时边框也稍微提亮 */
@@ -95,15 +95,145 @@
   transform: translateY(0) scale(1.05);
 }
 
-.message-reply-btn:active {
+.message-action:active {
   transform: translateY(0) scale(0.95);
   background: #3f355b;
 }
 
-.message-reply-btn svg {
+.message-action svg {
   width: 20px;
   height: 20px;
   fill: currentColor;
+}
+
+/* Message actions and revision history */
+.message:has(.revision-more) > .message-reply-btn { right: 54px; }
+.message.is-reply-swiping .revision-more { opacity: 0; pointer-events: none; }
+.message.is-reply-swiping .message-swipe-hint { right: 98px; }
+.revision-more svg, .revision-dialog svg, .revision-editor svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; flex: none;
+}
+.revision-dialog, .revision-editor {
+  --revision-muted: rgb(var(--nc-icon) / .91);
+  --revision-line: rgb(var(--nc-text) / .12);
+  --revision-wash: rgb(var(--nc-text) / .08);
+  --revision-warning: #ffb5bc;
+  box-sizing: border-box; color: white; font: inherit; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.revision-option, .revision-btn, .revision-link, .revision-spoiler {
+  background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; border-radius: 6px;
+  transition: color .14s, background-color .14s, opacity .14s;
+}
+:is(.revision-option, .revision-btn, .revision-link, .revision-spoiler):focus-visible {
+  outline: 2px solid rgb(var(--nc-online)); outline-offset: 1px;
+}
+.revision-option, .revision-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; }
+.revision-option:hover, .revision-btn:enabled:hover, .revision-spoiler:hover { background: var(--revision-wash); color: white; }
+.revision-option:active, .revision-btn:enabled:active { background: rgb(0 0 0 / .17); }
+.revision-btn:disabled { opacity: .42; cursor: default; }
+.revision-footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.revision-footer .revision-meta { margin-right: auto; }
+.revision-footer .revision-btn { min-height: 36px; padding: 0 16px; }
+.revision-btn.revision-danger { background: #bc4055; color: white; }
+.revision-btn.revision-danger:enabled:hover { background: #a33145; }
+.revision-btn.revision-save { background: rgb(var(--nc-accent-hover)); color: #241d39; font-weight: 600; }
+.revision-btn.revision-save:enabled:hover { background: #d8ccff; color: #241d39; }
+.revision-error { color: var(--revision-warning); font-size: 13px; }
+.revision-error:not(:empty) { margin-top: 5px; }
+
+.revision-dialog {
+  width: min(440px, 94vw); max-width: none; max-height: 85dvh; overflow: auto; overscroll-behavior: contain;
+  padding: 18px 20px; border-radius: 8px; border: 1px solid var(--revision-line);
+  background: rgb(var(--nc-panel)); box-shadow: 0 12px 36px rgb(10 7 24 / .31);
+}
+.revision-dialog[open] { animation: revision-appear .14s ease-out; }
+@keyframes revision-appear { from { opacity: 0; transform: translateY(4px); } }
+.revision-dialog::backdrop { background: rgb(13 10 27 / .48); }
+.revision-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.revision-heading h2 { margin: 0; font-size: 18px; }
+.revision-close { flex: none; width: 36px; height: 36px; margin-right: -6px; color: rgb(var(--nc-icon)); }
+.revision-dialog p { white-space: pre-line; line-height: 1.8; color: rgb(var(--nc-icon)); font-size: 14px; margin: 8px 0 20px; }
+.revision-menu {
+  inset: var(--menu-top, 8px) auto auto var(--menu-left, 8px);
+  width: 194px; max-height: calc(100dvh - 16px); margin: 0; padding: 6px;
+}
+.revision-menu::backdrop { background: transparent; }
+.revision-menu .revision-heading { display: none; }
+.revision-option { display: flex; justify-content: flex-start; width: 100%; padding: 0 12px; gap: 12px; min-height: 40px; }
+.revision-option.recall { color: var(--revision-warning); position: relative; margin-top: 6px; }
+.revision-option.recall::before { content: ''; position: absolute; inset: -3px 6px auto; height: 1px; background: var(--revision-line); }
+.revision-option.recall:hover { background-color: #df647722; }
+
+.revision-history { width: min(510px, 94vw); }
+.revision-byline, .revision-version .revision-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 9px; color: var(--revision-muted); font-size: 13px; line-height: 1.5;
+}
+.revision-byline b { font-size: 15px; color: white; }
+.revision-timeline { margin-top: 16px; }
+.revision-version { padding: 14px 10px; border-top: 1px solid var(--revision-line); white-space: pre-wrap; font-size: 16px; line-height: 1.55; }
+.revision-version .revision-meta { margin-bottom: 6px; }
+.revision-version time { font-size: 12px; }
+.revision-version:first-child strong { color: rgb(var(--nc-online)); }
+.revision-selected { background: var(--revision-wash); box-shadow: inset 2px 0 rgb(var(--nc-accent-hover)); }
+.revision-selected .revision-meta span { margin-left: auto; color: #e0d2ff; }
+.revision-spoiler { padding-inline: 8px; font-size: 13px; background: rgb(var(--nc-canvas)); }
+.revision-placeholder, .revision-meta, .revision-link, .revision-hint { color: rgb(var(--nc-icon) / .91); font-size: 12px; line-height: 1.5; }
+.revision-placeholder { font-size: 14px; }
+.revision-link { margin-left: 7px; border-radius: 2px; text-decoration: underline; text-underline-offset: 3px; }
+.revision-edited { text-decoration: none; vertical-align: 1px; }
+.revision-link:hover, .revision-link:focus-visible { color: rgb(var(--nc-text)); text-decoration: underline; }
+.revision-link.revision-danger { color: var(--revision-warning); margin-left: 0; }
+.revision-link.revision-danger:not(:hover,:focus-visible) { text-decoration: none; }
+.revision-hint { padding: 5px 12px; }
+
+.message.revision-editing { background: rgb(var(--nc-sidebar) / .35); }
+.revision-editing .message-content > :not(.message-header,.revision-editor), .revision-editing .dm-message-surface,
+.revision-editing .dm-message-action, .revision-editing > .message-action { display: none; }
+.revision-editor { background: rgb(var(--nc-composer)); max-width: 680px; min-width: 0; border-radius: 8px; padding: 12px 14px; margin-top: 6px; }
+.revision-editor:focus-within { box-shadow: inset 0 0 0 1px rgb(var(--nc-accent-hover) / .74); }
+.revision-edit-title { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.revision-edit-title strong { font-size: 14px; }
+.revision-area { margin: 8px 0; padding-block: 6px; border-block: 1px solid var(--revision-line); }
+.revision-text {
+  display: block; box-sizing: border-box; width: 100%; min-height: 32px; max-height: 32dvh; padding: 4px 2px;
+  border: none; border-radius: 4px; resize: none; outline: none; background: transparent;
+  color: inherit; caret-color: rgb(var(--nc-online)); font: inherit; font-size: 16px; line-height: 24px;
+}
+.revision-text:focus { background-color: var(--revision-wash); }
+.revision-text::placeholder { color: var(--revision-muted); }
+.revision-attachment {
+  display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: fit-content; max-width: 100%; min-height: 32px;
+  padding: 0 10px; margin: 2px 0; border-radius: 6px; background: rgb(var(--nc-panel) / .76); font-size: 13px;
+}
+.revision-attachment > svg { color: rgb(var(--nc-accent-hover)); }
+.revision-filename { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.revision-lock { display: flex; flex: none; color: var(--revision-muted); }
+.revision-lock svg { width: 15px; height: 15px; }
+@media (pointer: coarse), (max-width: 640px) {
+  .revision-close, .revision-footer .revision-btn, .revision-option { min-width: 44px; min-height: 44px; }
+  .revision-edited, .revision-link.revision-danger { position: relative; }
+  .revision-edited::before, .revision-link.revision-danger::before { content: ''; position: absolute; inset: -11px 0; }
+  .revision-editor { padding: 10px; }
+  .revision-editor .revision-footer .revision-btn { padding-inline: 12px; }
+  .revision-text { padding-block: 10px; min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .message .revision-editor { margin: 16px 0 0 -48px; }
+  .revision-dialog[open] {
+    position: fixed; inset: auto 0 0; width: 100%; margin: 0; border-radius: 8px 8px 0 0;
+    padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .revision-menu::backdrop { background: rgb(13 10 27 / .48); }
+  .revision-menu .revision-heading { display: flex; margin-bottom: 2px; }
+  .revision-menu h2 { color: var(--revision-muted); font-size: 14px; font-weight: 500; }
+  .revision-option { min-height: 48px; padding-inline: 4px; font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .message .revision-editor { margin: 13px 0 0 -44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .revision-dialog[open] { animation: none; }
+  .revision-option, .revision-btn, .revision-link, .revision-spoiler { transition: none; }
 }
 
 /* Reply jump highlight animation */

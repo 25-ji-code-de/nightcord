@@ -56,7 +56,7 @@ class RoomManager {
   clearRoom() {
     this.resetVisibility(); this.memberRevision++;
     this.online = []; this.secret = null; this.roomGeneration++; this.room = null; this.role = null; this.messages.clear(); this.pending.clear(); this.members = [];
-    this.syncedSeq = 0; this.loaded = false; this.ready = false; this.syncing = null;
+    this.syncedSeq = 0; this.changeCursor = 0; this.loaded = false; this.ready = false; this.syncing = null;
     for (const request of this.requests.values()) { clearTimeout(request.timer); request.reject(new Error('房间连接已关闭。')); }
     this.requests.clear();
   }
@@ -123,10 +123,20 @@ class RoomManager {
     });
   }
   merge(messages) {
-    for (const message of messages) { this.messages.set(message.seq, message); if (message.senderId === this.user?.id) this.pending.delete(message.clientMessageId); }
+    for (const message of messages) {
+      const old = this.messages.get(message.seq);
+      if (!old || MessagePolicy.newer(old, message)) this.messages.set(message.seq, message);
+      if (message.senderId === this.user?.id) this.pending.delete(message.clientMessageId);
+    }
     while (this.messages.has(this.syncedSeq + 1)) this.syncedSeq++;
   }
+  mergePage(data) {
+    this.merge(data.messages);
+    this.merge((data.changes || []).filter(message => this.messages.has(message.seq)));
+    this.changeCursor = data.changeCursor || 0;
+  }
   receive(data) {
+    if (data.current && (data.type === 'message:changed' || data.type === 'revision') && this.messages.has(data.current.seq)) this.merge([data.current]);
     const presenceChanged = data.online && JSON.stringify(data.online) !== JSON.stringify(this.online);
     if (data.online) this.online = data.online;
     if (data.type === 'ready' || data.type === 'room:visibility-required') {
@@ -143,7 +153,7 @@ class RoomManager {
       if (data.messages) {
         const initial = !this.loaded;
         if (initial) { this.syncedSeq = data.messages.length ? data.messages[0].seq - 1 : 0; this.loaded = true; this.moreBefore = (data.messages[0]?.seq || 0) > 1; }
-        this.merge(data.messages); if (!initial && data.more) void this.sync();
+        this.mergePage(data); if (!initial && (data.more || data.moreChanges)) void this.sync();
       }
     }
     if (data.type === 'room:visibility' && data.userId === this.user?.id && ['online', 'offline', 'hidden'].includes(data.visibility)) {
@@ -193,9 +203,9 @@ class RoomManager {
     this.syncing = (async () => {
       let more;
       do {
-        const data = await this.request('history', { afterSeq: this.syncedSeq });
+        const data = await this.request('history', { afterSeq: this.syncedSeq, changesAfter: this.changeCursor || 0 });
         if (gen !== this.roomGeneration) return;
-        this.merge(data.messages); more = data.more; this.update();
+        this.mergePage(data); more = data.more || data.moreChanges; this.update();
         if (more) await new Promise(resolve => setTimeout(resolve, 120));
       } while (more);
     })().catch(error => { if (gen === this.roomGeneration) { this.status = error.message; this.update(); } })

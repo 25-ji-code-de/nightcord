@@ -70,6 +70,10 @@ class ManagedChatView {
     const reply = /<\$SEKAI:Reply::(\d+)>\s*/i.exec(text);
     if (reply && this.ui.replyTargets(text).includes(Number(reply[1]))) {
       content.replyTo = Number(reply[1]);
+      content.replyVersion = this.ui.replies.selected?.get(content.replyTo);
+      const ids = this.ui.replyTargets(text);
+      if (ids.length > 1) content.replyVersions = Object.fromEntries(ids.map(id => [id, this.ui.replies.selected?.get(id)]));
+      if (ids.some(id => this.manager.messages.get(id)?.recalled)) { this.ui.showError('原消息已撤回，请移除引用后再发送。'); return false; }
       content.text = (text.slice(0, reply.index) + text.slice(reply.index + reply[0].length)).trim();
     }
     if (!content.text) return false;
@@ -84,6 +88,7 @@ class ManagedChatView {
     const profile = pending ? this.manager.user : item.sender;
     const message = this.ui.createMessageData(profile.displayName, item.text, item.timestamp);
     message.profile = profile;
+    Object.assign(message, MessagePolicy.metadata(item), { body: item.text, replyTo: item.replyTo });
     if (item.kind === 'sticker') {
       message.sticker = 'https://sticker.nightcord.de5.net/stickers/' + item.text.split('/').map(encodeURIComponent).join('/') + '.png';
       message.text = '';
@@ -100,6 +105,7 @@ class ManagedChatView {
   update() {
     if (this.ui.managedChat !== this) return;
     const m = this.manager, ui = this.ui;
+    if (!m.role) ui.messageActions?.reset(false);
     ui.roomVisibility = { ...m.visibilityState, allowed: m.allowedVisibility(), available: m.ready && m.visibilityState.available };
     this.updatePolicy();
     ui.alerts?.view.refreshVisibility();
@@ -124,6 +130,11 @@ class ManagedChatView {
     const pending = m.ready && m.role ? [...m.pending.values()] : [];
     const signature = JSON.stringify([messages, pending]);
     if (signature !== this.signature) {
+      for (const item of messages) {
+        if (!item.version) continue;
+        const previous = ui.messages.find(msg => msg.seq === item.seq);
+        if (previous ? MessagePolicy.newer(previous, item) : !this.wasReady) ui.messageActions?.changed(this.message(item));
+      }
       this.signature = signature;
       const latest = this.rendered.at(-1)?.seq || 0;
       const append = !pending.length && !this.hadPending && ui.messages.length === this.rendered.length
@@ -133,7 +144,7 @@ class ManagedChatView {
           const message = this.message(item); ui.messages.push(message); ui.appendMessageToDOM(message);
         }
       } else {
-        if (messages[0]?.seq < this.rendered[0]?.seq) ui.publicHistory?.capture();
+        ui.publicHistory?.capture();
         ui.messages = [...messages.map(item => this.message(item)), ...pending.map(item => this.message(item, true))];
         ui.renderMessages();
       }
@@ -142,7 +153,7 @@ class ManagedChatView {
         ui.elements.chatlog.replaceChildren(this.history); ui.messageIndex.clear(); ui.messageMeta.clear();
       }
       ui.sidebarFeatures?.scheduleRefresh();
-      if (this.wasReady && m.ready) for (const item of messages.filter(item => item.seq > latest)) {
+      if (this.wasReady && m.ready) for (const item of messages.filter(item => !item.recalled && item.seq > latest)) {
         const message = this.message(item);
         ui.alerts?.receive({ name: message.user, user: message.profile, message: message.text, timestamp: message.timestamp, seq: message.seq, repeated: item.repeated });
       }

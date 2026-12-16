@@ -30,7 +30,9 @@ export class UserInbox extends DurableObject<ChatEnv> {
   private view(row: Entry) {
     const snapshot: Snapshot = JSON.parse(row.snapshot);
     const hidden = !!row.hidden;
-    return { ...snapshot, hidden, readSeq: row.read_seq, readIncoming: row.read_incoming, unread: hidden ? 0 : Math.max(0, snapshot.incoming - row.read_incoming) };
+    const { recalledSeqs = [], ...visible } = snapshot;
+    const removed = recalledSeqs.filter(seq => seq > row.read_seq).length;
+    return { ...visible, hidden, readSeq: row.read_seq, readIncoming: row.read_incoming, unread: hidden ? 0 : Math.max(0, snapshot.incoming - row.read_incoming - removed) };
   }
   private changed(id: string, silent: boolean) {
     this.ctx.storage.sql.exec('UPDATE dm_owner SET revision=revision+1 WHERE id=1');
@@ -52,10 +54,11 @@ export class UserInbox extends DurableObject<ChatEnv> {
       if (existing && existing.version >= snapshot.version) return;
       this.ctx.storage.sql.exec('INSERT INTO dm_conversations(id,snapshot,version) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot,version=excluded.version',
         snapshot.id, JSON.stringify(snapshot), snapshot.version);
-      this.changed(snapshot.id, !!existing?.hidden);
       const previous: Snapshot | undefined = existing ? JSON.parse(existing.snapshot) : undefined;
-      if (!existing?.hidden && !snapshot.refuseIncoming && snapshot.state !== 'rejected' && snapshot.incoming > (previous?.incoming || 0)) this.push?.enqueue(snapshot);
-      if (snapshot.refuseIncoming || snapshot.state === 'rejected') this.push?.cancel(snapshot.id);
+      const unread = this.view(this.entry(snapshot.id)!).unread;
+      this.changed(snapshot.id, !!existing?.hidden || !unread || snapshot.incoming === previous?.incoming);
+      if (unread && !snapshot.refuseIncoming && snapshot.state !== 'rejected' && snapshot.incoming > (previous?.incoming || 0)) this.push?.enqueue(snapshot);
+      if (!unread || snapshot.refuseIncoming || snapshot.state === 'rejected') this.push?.cancel(snapshot.id);
       // Persist the wakeup with the delivery record; waitUntil alone cannot
       // recover an outbox left behind by an eviction between the two writes.
       if (this.push) await this.schedule();

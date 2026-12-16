@@ -29,6 +29,7 @@ class ChatRoomView {
         const { user, text, timestamp } = m;
         const { name, avatar, color } = this.ui.generateAvatar(user);
         return {
+          ...MessagePolicy.metadata(m),
           user: name,
           avatar,
           color,

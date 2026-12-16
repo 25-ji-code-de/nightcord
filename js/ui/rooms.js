@@ -119,6 +119,7 @@ class RoomsView {
   }
   close() {
     if (this.panel.hidden && !this.ui.managedChat) return;
+    if (this.ui.messageActions?.leave(false, () => this.close()) === false) return;
     this.settings.admin.reset(); this.chat.deactivate();
     this.viewRevision++; this.showingRoom = false; this.panel.hidden = true; this.manager.disconnect(); this.ui.elements.main.classList.remove('rooms-view');
     this.ui.readingPosition?.open();
@@ -131,6 +132,7 @@ class RoomsView {
     this.content.replaceChildren(state);
   }
   async lobby(mine = false, cursor = '', refresh = false) {
+    if (this.ui.messageActions?.leave(undefined, () => this.lobby(mine, cursor, refresh)) === false) return;
     this.open(); this.showingRoom = false; this.chat.deactivate(); this.manager.disconnect(); this.threadId = null;
     RoomDestination.clear(); history.replaceState({}, '', location.pathname);
     const gen = this.manager.roomGeneration, revision = this.setPage('lobby', '房间大厅'); this.mine = mine;
@@ -191,6 +193,7 @@ class RoomsView {
   }
   create() { this.open(); this.showingRoom = false; this.setPage('create', '创建房间'); this.content.replaceChildren(); if (!this.manager.user) { this.login(); return; } this.settings.form(true); }
   async enter(id, secret) {
+    if (this.ui.messageActions?.leave(undefined, () => this.enter(id, secret)) === false) return;
     this.open(); this.showingRoom = true; const revision = this.setPage('room', '用户房间');
     RoomDestination.pending = { id, secret }; history.replaceState({}, '', '/?room=' + id);
     if (!this.manager.user) { this.login(); return; }

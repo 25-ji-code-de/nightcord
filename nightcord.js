@@ -26,7 +26,8 @@ class Nightcord {
       getUsername: () => this.chatRoom.username,
       getRoom: () => this.chatRoom.roomname,
       ask: (prompt, options) => this.nakoService.ask(prompt, options),
-      send: message => this.chatRoom.sendMessage(message),
+      cancel: id => this.nakoService.cancel(id),
+      send: (message, options) => this.chatRoom.sendMessage(message, options),
       settings: {
         getItem: key => localStorage.getItem(key),
         setItem: (key, value) => localStorage.setItem(key, value)
@@ -60,6 +61,7 @@ class Nightcord {
       roleplay: this.roleplay
     });
     this.ui = new UIManager(this.eventBus);
+    this.ui.messageActions = new MessageActions(this.ui, this.chatRoom);
     this.eventBus.on('room:history-load', () => void this.chatRoom.loadOlderHistory());
     this.eventBus.on('room:history-retry', () => void (this.chatRoom.historySyncing ? this.chatRoom.syncHistory() : this.chatRoom.loadOlderHistory()));
     this.roleplayView = new RoleplayView(this.ui, this.roleplay);
@@ -69,7 +71,16 @@ class Nightcord {
     });
     this.commands = new MessageCommands({
       eventBus: this.eventBus,
-      send: message => this.chatRoom.sendMessage(message),
+      confirmQuestion: true,
+      send: (message, options) => {
+        const targets = this.ui.replyTargets(message);
+        if (targets.some(key => this.ui.messages.some(m => m.timestamp === key && (m.recalled || m.unverified)))) {
+          this.ui.showError('原消息已撤回，请移除引用后再发送。'); return false;
+        }
+        const replyVersions = Object.fromEntries(targets.filter(key => this.ui.replies.selected?.has(key))
+          .map(key => [key, this.ui.replies.selected.get(key)]));
+        return this.chatRoom.sendMessage(message, { ...options, replyVersion: replyVersions[targets[0]], replyVersions });
+      },
       aiConfig: window.AIConfig,
       mentions: this.ui.mentions,
       spacing: text => typeof pangu !== 'undefined' ? pangu.spacingText(text) : text,
@@ -154,6 +165,7 @@ class Nightcord {
    * @param {string} roomname - 房间名称
    */
   joinRoom(roomname) {
+    if (this.ui.messageActions?.leave(false, () => this.joinRoom(roomname)) === false) return;
     if (this.ui.managedChat) this.roomsView.close();
     this.state.phase = 'chatting';
     // this.ui.hideRoomChooser();
@@ -175,6 +187,7 @@ class Nightcord {
    * 离开聊天室
    */
   leaveRoom() {
+    if (this.ui.messageActions?.leave(false, () => this.leaveRoom()) === false) return;
     this.chatRoom.leave();
     this.state.phase = 'room-choosing';
   }

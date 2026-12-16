@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { MessagePolicy } from '../js/services/message-policy.js';
 import { readFileSync } from 'node:fs';
 function fixture() {
   const events = new Map();
   const bus = { on: (key, cb) => { events.set(key, cb); return () => events.delete(key); }, emit() {} };
   const context = vm.createContext({ AbortController, AbortSignal, crypto, setTimeout, clearTimeout, fetch: async () => ({ok:true, json:async()=>({mode:'on'})}),
-    ManagedRoomProtocol: class {}, WebSocketManager: class { pauseAutoReconnect() {} disconnect() {} }, });
+    MessagePolicy, ManagedRoomProtocol: class {}, WebSocketManager: class { pauseAutoReconnect() {} disconnect() {} }, });
   vm.runInContext(readFileSync('js/services/rooms.js', 'utf8') + '\nglobalThis.RoomManager = RoomManager;', context);
   return new context.RoomManager({ eventBus: bus, getAccessToken: async () => 'token' });
 }

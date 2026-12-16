@@ -16,7 +16,7 @@ class ManagedRoomProtocol {
   }
   open(ws, { token }) {
     ws.send(JSON.stringify({ type: 'auth', requestId: crypto.randomUUID(), accessToken: token,
-      ...(this.manager.loaded ? { afterSeq: this.manager.syncedSeq } : {}) }));
+      ...(this.manager.loaded ? { afterSeq: this.manager.syncedSeq, changesAfter: this.manager.changeCursor || 0 } : {}) }));
     this.timer = setTimeout(() => ws.close(1013, 'Authentication timeout'), 12000);
   }
   message(data, ws) {

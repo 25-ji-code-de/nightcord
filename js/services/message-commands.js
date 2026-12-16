@@ -2,8 +2,8 @@
  * Copyright (C) 2025 The 25-ji-code-de Team */
 /** Validates outgoing chat input and routes local AI commands through events. */
 class MessageCommands {
-  constructor({ eventBus, send, aiConfig, mentions, spacing, typeSource, encode }) {
-    Object.assign(this, { eventBus, send, aiConfig, mentions, spacing, typeSource, encode });
+  constructor({ eventBus, send, aiConfig, mentions, spacing, typeSource, encode, confirmQuestion }) {
+    Object.assign(this, { eventBus, send, aiConfig, mentions, spacing, typeSource, encode, confirmQuestion });
   }
 
   error(message) {
@@ -24,8 +24,9 @@ class MessageCommands {
     const trigger = this.aiConfig.detectAITrigger(message, this.mentions);
     if (trigger) {
       if (!trigger.prompt.trim()) return this.error(`请输入要问 ${trigger.displayName} 的问题`);
-      if (this.send(message) === false) return this.error('消息发送失败，请连接聊天室后重试。');
-      this.eventBus.emit('nako:ask', { prompt: trigger.prompt.trim(), persona: trigger.persona });
+      const options = this.confirmQuestion ? { clientMessageId: crypto.randomUUID() } : {};
+      if (this.send(message, options) === false) return this.error('消息发送失败，请连接聊天室后重试。');
+      this.eventBus.emit('nako:ask', { prompt: trigger.prompt.trim(), persona: trigger.persona, ...options });
       return true;
     }
     message = this.format(message);

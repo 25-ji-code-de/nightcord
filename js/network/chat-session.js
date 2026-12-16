@@ -60,7 +60,7 @@ class ChatSessionProtocol {
 
   open(ws, { token }, username) {
     const after = token ? this.getHistoryCursor?.() : undefined;
-    ws.send(JSON.stringify({ ...(token ? { accessToken: token, history: true,
+    ws.send(JSON.stringify({ revisions: true, ...(token ? { accessToken: token, history: true,
       ...(Number.isSafeInteger(after) && after >= 0 ? { after } : {}) } : { name: username }), isMobile: ChatSessionProtocol.isMobileDevice() }));
   }
 

@@ -9,6 +9,7 @@ class DirectMessageManager {
     this.createSocket = createSocket || (url => new globalThis.WebSocket(url));
     this.conversations = new Map(); this.messages = new Map(); this.moreBefore = new Map();
     this.syncedSeq = new Map();
+    this.changeCursors = new Map();
     this.pending = new Map(); this.drafts = new Map(); this.loading = new Map(); this.reading = new Map();
     this.readPending = new Map(); this.readTimers = new Map();
     this.generation = 0; this.controller = new AbortController(); this.mode = 'off'; this.ready = false;
@@ -50,6 +51,7 @@ class DirectMessageManager {
     for (const task of this.readTimers.values()) { clearTimeout(task.timer); task.resolve(); }
     this.readTimers.clear(); this.readPending.clear();
     this.user = null; this.ready = false; this.status = '';
+    this.changeCursors.clear();
     this.conversations.clear(); this.messages.clear(); this.syncedSeq.clear(); this.moreBefore.clear(); this.pending.clear(); this.drafts.clear(); this.loading.clear(); this.reading.clear();
     this.syncing = null; this.update();
   }
@@ -104,9 +106,11 @@ class DirectMessageManager {
       readIncoming: Math.max(old?.readIncoming || 0, personal.readIncoming || 0),
       _revision: revision || old?._revision || 0,
     };
-    next.unread = next.hidden ? 0 : Math.max(0, next.incoming - next.readIncoming);
+    const removed = metadata.changeCursor && personal.unread !== undefined
+      ? Math.max(0, personal.incoming - (personal.readIncoming || 0) - personal.unread) : 0;
+    next.unread = next.hidden ? 0 : Math.max(0, next.incoming - next.readIncoming - removed);
     this.conversations.set(next.id, next);
-    if (next.hidden) { this.messages.delete(next.id); this.syncedSeq.delete(next.id); }
+    if (next.hidden) { this.messages.delete(next.id); this.syncedSeq.delete(next.id); this.changeCursors.delete(next.id); }
     return next;
   }
   async sync() {
@@ -265,27 +269,43 @@ class DirectMessageManager {
     this.put(value.conversation, value.revision); this.update();
     return value.conversation;
   }
+  needsChanges(id) { return (this.conversations.get(id)?.changeCursor || 0) > (this.changeCursors.get(id) || 0); }
+  async revision(id, input) {
+    const result = await this.call('/conversations/' + id + '/revision', input);
+    if (result.message) {
+      this.put(result.conversation, result.revision);
+      const messages = this.messages.get(id);
+      const index = messages?.findIndex(row => row.seq === result.message.seq);
+      if (index >= 0 && MessagePolicy.newer(messages[index], result.message)) messages[index] = result.message;
+      this.update();
+    }
+    return result;
+  }
   async history(id, older = false) {
     const key = id + ':' + older;
     if (this.loading.has(key)) return this.loading.get(key);
-    if (!older && this.syncedSeq.has(id) && this.syncedSeq.get(id) >= (this.conversations.get(id)?.lastSeq || 0)) return;
+    if (!older && !this.needsChanges(id) && this.syncedSeq.has(id) && this.syncedSeq.get(id) >= (this.conversations.get(id)?.lastSeq || 0)) return;
     const gen = this.generation;
     const promise = (async () => {
       const existing = this.messages.get(id) || [];
       let after = !older && this.syncedSeq.has(id) ? this.syncedSeq.get(id) : null;
       const before = older && existing.length ? existing[0].seq : null;
       do {
-        const query = before !== null ? '?before=' + before : after !== null ? '?after=' + after : '';
+        let query = before !== null ? '?before=' + before : after !== null ? '?after=' + after : '';
+        if (after !== null && this.needsChanges(id)) query += '&changesAfter=' + (this.changeCursors.get(id) || 0);
         const result = await this.call('/conversations/' + id + '/messages' + query);
         if (gen !== this.generation || this.conversations.get(id)?.hidden) return;
         this.put(result.conversation);
         const combined = new Map((this.messages.get(id) || []).map(message => [message.seq, message]));
-        for (const message of result.messages) combined.set(message.seq, message);
+        for (const message of [...result.messages, ...(result.changes || []).filter(row => combined.has(row.seq))]) {
+          if (!combined.has(message.seq) || MessagePolicy.newer(combined.get(message.seq), message)) combined.set(message.seq, message);
+        }
+        if (before === null && (after === null || result.changeCursor !== undefined)) this.changeCursors.set(id, result.changeCursor ?? result.conversation.changeCursor ?? 0);
         this.messages.set(id, [...combined.values()].sort((a, b) => a.seq - b.seq));
         if (before === null) this.syncedSeq.set(id, Math.max(this.syncedSeq.get(id) || 0, result.messages.at(-1)?.seq || 0));
         if (before !== null || after === null) { this.moreBefore.set(id, result.more); break; }
-        if (!result.more || !result.messages.length) break;
-        after = result.messages.at(-1).seq;
+        if (!result.moreChanges && (!result.more || !result.messages.length)) break;
+        after = result.messages.at(-1)?.seq ?? after;
       } while (gen === this.generation);
       this.update();
     })();
@@ -341,11 +361,11 @@ class DirectMessageManager {
     try {
       const value = await this.call('/conversations/' + id + '/messages', {
         kind: item.kind || 'text', text: item.text, clientMessageId: item.clientMessageId,
-        ...(item.replyTo ? { replyTo: item.replyTo } : {}),
+        ...(item.replyTo ? { replyTo: item.replyTo, replyVersion: item.replyVersion } : {}),
       });
       this.put(value.conversation, value.revision);
       const messages = new Map((this.messages.get(id) || []).map(message => [message.seq, message]));
-      messages.set(value.message.seq, value.message);
+      if (!messages.has(value.message.seq) || MessagePolicy.newer(messages.get(value.message.seq), value.message)) messages.set(value.message.seq, value.message);
       this.messages.set(id, [...messages.values()].sort((a, b) => a.seq - b.seq));
       // Advance only through contiguous confirmed messages. An acknowledgement
       // must never skip a peer message that still needs to be fetched.

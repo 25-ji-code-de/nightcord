@@ -144,9 +144,9 @@
 
     open(kind) {
       if (!TITLES[kind]) return;
+      if (this.ui.directMessageView?.close(false, () => this.open(kind)) === false) return;
       this.ui.friendsView?.close(false);
       this.ui.readingPosition?.leave();
-      this.ui.directMessageView?.close(false);
       this.ensurePanel();
       this.ui.closeMentionPicker({ restoreFocus: false });
       this.returnFocus = document.activeElement;

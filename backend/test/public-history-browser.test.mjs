@@ -8,7 +8,7 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { createRuntime } from './runtime.mjs';
 
-test('Pass readers page without jumping, catch up after disconnect and reload, and guests retain the old replay', { timeout: 90_000 }, async t => {
+async function fixture(t, n = 350) {
   const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
   const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
   const server = createServer(async (req, res) => {
@@ -31,7 +31,7 @@ test('Pass readers page without jumping, catch up after disconnect and reload, a
     await storage.exec(`WITH RECURSIVE numbers(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM numbers WHERE n<?)
       INSERT INTO messages(name,message,timestamp,profile) SELECT '雪','历史消息 ' || n,?+n,? FROM numbers`, first, last, start, profile);
   }
-  await seed(1, 350);
+  if (n) await seed(1, n);
   const browser = await chromium.launch({ executablePath: process.env.NIGHTCORD_TEST_CHROMIUM || undefined }); t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
   await context.route('**/*', route => {
@@ -51,6 +51,7 @@ test('Pass readers page without jumping, catch up after disconnect and reload, a
         loadHistoryCursor: room => Math.max(0, ...ui.storage.loadMessages(room).filter(m => m.user !== '系统').map(m => m.timestamp)),
         fetch: (url, options) => fetch(String(url).replace('https://chat.nightcord.de5.net', apiBase), options) });
       manager.wsManager.protocol.url = room => `${wsBase}/api/room/${room}/websocket`;
+      ui.messageActions = new MessageActions(ui, manager);
       bus.on('room:history-load', () => void manager.loadOlderHistory());
       bus.on('room:history-retry', () => void (manager.historySyncing ? manager.syncHistory() : manager.loadOlderHistory()));
       ui.setupChatRoom(text => manager.sendMessage(text), () => {});
@@ -61,6 +62,218 @@ test('Pass readers page without jumping, catch up after disconnect and reload, a
   }
   const settled = () => page.waitForFunction(() => !ui.messageBuild && !ui.messageRenderPending && ui.messageRenderFrame === null);
   const count = size => page.waitForFunction(size => ui.messages.filter(m => m.user !== '系统').length === size, size);
+  return { page, load, count, settled, seed, start };
+}
+
+test('live revisions keep the draft, mask history and persist the tombstone across reloads', { timeout: 45000 }, async t => {
+  const { page, load, settled } = await fixture(t, 0);
+  page.setDefaultTimeout(6000);
+  await load();
+  await page.evaluate(() => manager.sendMessage('初稿 ||隐藏内容||'));
+  const row = page.locator('#messages .message').filter({ hasText: '初稿' }).last();
+  await row.hover();
+  await page.locator('#messageInput').fill('这是还没发的草稿');
+  await row.locator('.revision-more').click();
+  const option = name => page.locator('dialog[open]').getByRole('button', { name, exact: true });
+  await option('编辑消息').click();
+  const field = page.locator('.revision-text');
+  assert.equal(await field.inputValue(), '初稿 ||隐藏内容||');
+  await field.fill('更正内容');
+  await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  assert.equal(await field.count(), 1);
+  const screenshot = async name => {
+    if (!process.env.NIGHTCORD_SCREENSHOT_DIR) return;
+    await mkdir(process.env.NIGHTCORD_SCREENSHOT_DIR, { recursive: true });
+    await page.screenshot({ path: resolve(process.env.NIGHTCORD_SCREENSHOT_DIR, name + '.png') });
+  };
+  await screenshot('editor');
+  await field.press('Enter');
+  await page.locator('.revision-edited').waitFor(); await settled();
+  assert.equal(await page.locator('#messageInput').inputValue(), '这是还没发的草稿');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.locator('.revision-edited').click();
+  await page.locator('.revision-spoiler').waitFor();
+  assert.doesNotMatch(await page.locator('.revision-history').innerText(), /隐藏内容/);
+  assert.equal(await page.locator('.revision-version').count(), 2);
+  await screenshot('versions-mobile');
+  await option('关闭').click();
+  const current = page.locator('#messages .message').filter({ hasText: '更正内容' }).last();
+  await current.hover(); await current.locator('.revision-more').click();
+  await option('撤回消息').click(); await option('撤回消息').click();
+  await page.locator('.revision-placeholder').waitFor();
+  assert.equal(await page.locator('#messageInput').inputValue(), '这是还没发的草稿');
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify(ui.storage.loadMessages(manager.roomname))), /初稿|更正内容|隐藏内容/);
+  await page.evaluate(() => manager.leave()); await load();
+  assert.match(await page.locator('.revision-placeholder').innerText(), /你已撤回/);
+});
+
+test('compact attachment locks survive narrow screens and only the surrounding text changes on save', async t => {
+  const { page, load, settled } = await fixture(t, 0);
+  page.setDefaultTimeout(6000);
+  await load();
+  await page.setViewportSize({ width: 320, height: 812 });
+  const name = '歌词初稿-'.repeat(8) + '00.txt';
+  const image = '<$SEKAI:Image:name=四人头像.png:mock/strip.png>';
+  const file = `<$SEKAI:Files:name=${name}:mock/lyrics.txt>`;
+  await page.evaluate(text => manager.sendMessage(text), `这版排版${image}还有歌词${file}`);
+  const row = page.locator('#messages .message').filter({ hasText: '这版排版' }).last();
+  await row.hover(); await row.locator('.revision-more').click();
+  const menu = page.locator('.revision-menu[open]');
+  await menu.getByRole('button', { name: '关闭' }).waitFor();
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await menu.locator(':focus').innerText(), '撤回消息');
+  await menu.getByRole('button', { name: '编辑消息' }).click();
+  const editor = page.locator('.revision-editor');
+  assert.deepEqual(await editor.locator('.revision-filename').allTextContents(), ['四人头像.png', name]);
+  assert.equal(await editor.getByRole('img', { name: '附件已锁定' }).count(), 2);
+  assert.ok(await editor.evaluate(el => el.scrollWidth === el.clientWidth && [...el.querySelectorAll('.revision-lock')].every(lock => {
+    const rect = lock.getBoundingClientRect();
+    return rect.width > 0 && rect.right <= el.getBoundingClientRect().right;
+  })));
+  await editor.getByRole('button', { name: '撤回消息' }).click();
+  const recall = page.locator('.revision-recall[open]');
+  assert.equal(await recall.locator(':focus').innerText(), '取消');
+  await recall.getByRole('button', { name: '关闭' }).click();
+  const fields = editor.locator('textarea');
+  await fields.nth(1).fill('改过的歌词'); await fields.nth(2).fill('再看看');
+  await editor.getByRole('button', { name: '保存' }).click();
+  await page.locator('.revision-edited').waitFor(); await settled();
+  assert.equal(await page.evaluate(() => ui.messages.find(m => m.version === 1).text), `这版排版${image}改过的歌词${file}再看看`);
+  await page.locator('.revision-edited').click();
+  await page.locator('.revision-version').first().waitFor();
+  assert.equal(await page.locator('.revision-history .revision-attachment').count(), 4);
+  assert.equal(await page.locator('.revision-history .revision-lock').count(), 0);
+});
+
+test('discarding edits uses an in-app dialog and only resumes navigation on explicit discard', async t => {
+  const { page, load } = await fixture(t, 0);
+  page.setDefaultTimeout(6000);
+  const nativeDialogs = [];
+  page.on('dialog', dialog => { nativeDialogs.push(dialog.type()); void dialog.dismiss(); });
+  await load();
+  const edit = async text => {
+    const row = page.locator('#messages .message').filter({ hasText: text }).last();
+    await row.hover(); await row.locator('.revision-more').click();
+    await page.getByRole('button', { name: '编辑消息', exact: true }).click();
+  };
+  await page.evaluate(() => manager.sendMessage('第一条原文'));
+  await edit('第一条原文');
+  const field = page.locator('.revision-text');
+  const dialog = page.getByRole('dialog', { name: '放弃这次修改？' });
+  await field.fill('正在修改的内容');
+  await field.evaluate(node => node.setSelectionRange(1, 4));
+  await field.press('Escape');
+  await dialog.waitFor();
+  assert.equal(await dialog.getByRole('button', { name: '继续编辑' }).evaluate(node => node === document.activeElement), true);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.revision-text:focus');
+  assert.deepEqual(await field.evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['正在修改的内容', 1, 4]);
+  await page.locator('.revision-editor').getByRole('button', { name: '取消' }).click();
+  await dialog.waitFor(); await page.mouse.click(1, 1);
+  await page.waitForSelector('.revision-text:focus');
+  assert.equal(await field.inputValue(), '正在修改的内容');
+  await page.evaluate(() => manager.sendMessage('第二条原文'));
+  await edit('第二条原文');
+  await dialog.getByRole('button', { name: '继续编辑' }).click();
+  await page.waitForSelector('.revision-text:focus');
+  assert.equal(await field.inputValue(), '正在修改的内容');
+  await edit('第二条原文');
+  await dialog.getByRole('button', { name: '放弃修改' }).click();
+  assert.equal(await field.inputValue(), '第二条原文');
+  await field.press('Escape');
+  assert.equal(await field.count(), 0);
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(nativeDialogs, []);
+});
+
+test('an interrupted edit is checked without resending, and a competing edit keeps the local draft', async t => {
+  const { page, load, settled } = await fixture(t, 0);
+  page.setDefaultTimeout(6000);
+  await load();
+  await page.evaluate(() => manager.sendMessage('初始内容'));
+  const row = page.locator('#messages .message').filter({ hasText: '初始内容' }).last();
+  await row.hover(); await row.locator('.revision-more').click();
+  await page.getByRole('button', { name: '编辑消息', exact: true }).click();
+  const field = page.locator('.revision-text');
+  await field.fill('本机修改');
+  await page.evaluate(() => {
+    const actions = ui.messageActions, request = actions.request.bind(actions);
+    window.attempts = []; window.targetId = actions.editor.ctx.target;
+    actions.request = (ctx, input) => {
+      attempts.push(input.action);
+      if (input.action === 'edit') throw new Error('connection interrupted');
+      return request(ctx, input);
+    };
+  });
+  await field.press('Enter');
+  await page.getByText('修改尚未保存。', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => attempts), ['edit', 'status']);
+  assert.equal(await field.inputValue(), '本机修改');
+  assert.ok(await page.locator('.revision-save').isEnabled());
+  await page.waitForTimeout(120);
+  await page.evaluate(() => manager.revision({ action: 'edit', target: targetId, version: 0,
+    parts: ['另一端的内容'], operationId: crypto.randomUUID() }));
+  await page.locator('.revision-error').filter({ hasText: '另一端的内容' }).waitFor(); await settled();
+  assert.equal(await field.inputValue(), '本机修改');
+  assert.ok(await page.locator('.revision-save').isDisabled());
+  await page.waitForTimeout(120);
+  await page.evaluate(() => manager.revision({ action: 'recall', target: targetId, version: 1, operationId: crypto.randomUUID() }));
+  await page.locator('.revision-placeholder').waitFor();
+  assert.equal(await field.count(), 0);
+  assert.doesNotMatch(await page.locator('#messages').innerText(), /初始内容|本机修改|另一端的内容/);
+});
+
+test('a gap in the change log hides only mutable messages until verified by the server', async t => {
+  const { page, load, settled } = await fixture(t, 0);
+  await load();
+  const result = await page.evaluate(() => {
+    const now = Date.now(), room = manager.roomname, target = now - 120000;
+    localStorage.setItem('nightcord-verified:' + room, String(now - 60000));
+    const source = { user: { id: 'peer' }, name: 'Peer', timestamp: target, message: '待核验的正文' };
+    bus.emit('message:received', { ...source, timestamp: now - 1800000, message: '早已不可修改' });
+    bus.emit('message:received', source);
+    manager.handleMessage({ type: 'room:changes', changes: [], floor: target, verifiedAt: now, oldest: now });
+    const stale = { timestamp: target, user: 'Peer', text: '另一标签页的旧文', profile: source.user, version: 1 };
+    ui.storage.appendMessage(room, stale);
+    ui.publicHistory.apply({ changes: [stale] }, true);
+    return [ui.messages.filter(m => m.user === 'Peer'), ui.storage.loadMessages(room)];
+  });
+  for (const rows of result) {
+    assert.equal(rows[0].text, '早已不可修改');
+    assert.equal(rows[1].text, ''); assert.equal(rows[1].unverified, true);
+  }
+  await settled(); await page.getByText('消息状态待确认', { exact: true }).waitFor();
+  const confirmed = await page.evaluate(timestamp => {
+    manager.handleMessage({ type: 'room:changes', changes: [{ name: 'Peer', user: { id: 'peer' },
+      timestamp, message: '核验后的正文', version: 2 }] });
+    return ui.storage.loadMessages(manager.roomname).find(m => m.timestamp === timestamp);
+  }, result[0][1].timestamp);
+  assert.equal(confirmed.text, '核验后的正文'); assert.ok(!confirmed.unverified);
+  await settled(); await page.getByText('核验后的正文', { exact: true }).waitFor();
+});
+
+test('a recall preceding a stale page or a pending tab write cannot restore the original', async t => {
+  const { page, load, settled } = await fixture(t, 0);
+  await load();
+  const result = await page.evaluate(() => {
+    const timestamp = Date.now(), room = manager.roomname;
+    const source = { user: { id: 'peer' }, name: 'Peer', timestamp, message: 'expired original' };
+    manager.handleMessage({ type: 'room:changes', changes: [{ timestamp, recalled: true }] });
+    manager.acceptHistory({ messages: [source], direction: 'before' });
+    const stale = { timestamp, user: 'Peer', text: source.message, profile: source.user };
+    ui.storage.appendMessage(room, stale); ui.storage.flushMessages(room);
+    ui.storage.saveMessages(room, [stale]);
+    bus.emit('message:received', source);
+    return [ui.messages.filter(m => m.timestamp === timestamp), ui.storage.loadMessages(room)];
+  });
+  for (const rows of result) {
+    assert.equal(rows.length, 1); assert.equal(rows[0].recalled, true); assert.equal(rows[0].text, '');
+  }
+  await settled(); await page.locator('.revision-placeholder').waitFor();
+});
+
+test('Pass readers page without jumping, catch up after disconnect and reload, and guests retain the old replay', { timeout: 90_000 }, async t => {
+  const { page, load, count, settled, seed, start } = await fixture(t);
   const historyInView = () => page.locator('.public-chat-history').evaluate(node => {
     const bounds = node.getBoundingClientRect(), log = document.querySelector('#messages').getBoundingClientRect();
     return bounds.height > 0 && bounds.bottom > log.top && bounds.top < log.bottom;

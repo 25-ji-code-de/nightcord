@@ -156,6 +156,7 @@ const PRECACHE = [
   '/js/ui/uploads.js',
   '/js/services/attachment-message.js',
   '/js/ui/message-view.js',
+  '/js/ui/message-actions.js',
   '/js/ui/replies.js',
   '/js/ui/notifications.js',
   '/js/ui/mentions.js',

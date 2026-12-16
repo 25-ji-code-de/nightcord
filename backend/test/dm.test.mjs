@@ -60,6 +60,33 @@ async function fixture(t, bindings = {}, persistencePath, script) {
 const send = (f, who, text, clientMessageId = crypto.randomUUID()) => f.room.handle(profiles[who], 'send', { text, clientMessageId });
 const list = async (f, who) => (await f.inbox(who).handle(profiles[who], 'list', {})).data.conversations;
 
+test('withdrawn DM introductions cannot be accepted or immediately resent', async t => {
+  const f = await fixture(t); await f.initialize(); await send(f, 'alice', 'hello');
+  const revise = action => f.api('alice', 'conversations/' + keyFor() + '/revision', { action, target: 1, version: 0, parts: ['new'], operationId: crypto.randomUUID() });
+  assert.equal((await revise('edit')).data.code, 'not_editable');
+  assert.equal((await revise('recall')).data.conversation.state, 'none');
+  assert.equal((await f.room.handle(profiles.bob, 'accept', { requestSeq: 1 })).data.code, 'request_not_yours');
+  assert.equal((await send(f, 'alice', 'again')).data.code, 'request_rate_limited');
+  await until(async () => (await list(f, 'bob'))[0]?.state === 'none');
+  assert.equal((await list(f, 'bob'))[0].unread, 0);
+});
+
+test('accepted DMs retain the relationship and remove only the recalled unread contribution', async t => {
+  const f = await fixture(t); await f.initialize(); await send(f, 'alice', 'first');
+  await f.room.handle(profiles.bob, 'accept', { requestSeq: 1 }); await send(f, 'alice', 'second');
+  const revise = (who, action, version = 0) => f.api(who, 'conversations/' + keyFor() + '/revision',
+    { action, target: 1, version, parts: ['corrected'], operationId: crypto.randomUUID() });
+  assert.equal((await revise('bob', 'edit')).data.code, 'not_sender');
+  assert.equal((await revise('alice', 'edit')).data.message.version, 1);
+  assert.deepEqual((await revise('bob', 'versions')).data.versions.map(v => v.text), ['corrected', 'first']);
+  await until(async () => (await list(f, 'bob'))[0]?.unread === 2);
+  assert.equal((await revise('alice', 'recall', 1)).data.conversation.state, 'accepted');
+  await until(async () => (await list(f, 'bob'))[0]?.unread === 1);
+  assert.equal((await revise('bob', 'versions')).status, 410);
+  const page = await f.api('bob', 'conversations/' + keyFor() + '/messages?after=2&changesAfter=1');
+  assert.deepEqual(page.data.messages, []); assert.equal(page.data.changes[0].recalled, true);
+});
+
 test('repeated state commands do not write, but still enforce permissions and preserve explicit repair', async t => {
   const script = instrumentCosts(await readFile('dist/chat.js', 'utf8'));
   const f = await fixture(t, {}, undefined, script); await f.initialize();

@@ -104,7 +104,7 @@ test('guest initialization precedes the socket and only the cookie carries crede
   assert.equal(fetches[0].options.method, 'POST');
   assert.equal(fetches[0].options.cache, 'no-store');
   await manager.ws.events.open({});
-  assert.equal(JSON.stringify(manager.ws.sent), '[{"name":"Visitor","isMobile":false}]');
+  assert.equal(JSON.stringify(manager.ws.sent), '[{"revisions":true,"name":"Visitor","isMobile":false}]');
   assert.equal(manager.ws.url.includes('guest:'), false);
   manager.ws.message({ type: 'session', user: { id: 'guest:one', displayName: 'Visitor' }, guestExpiresAt: Date.now() + 180 * 86400000 });
   manager.ws.message({ ready: true });

@@ -186,7 +186,7 @@ class ReplyView {
   replyButtonTemplate() {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'message-reply-btn';
+    btn.className = 'message-reply-btn message-action';
     btn.title = '回复此消息';
     btn.setAttribute('aria-label', btn.title);
     btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24" fill="currentColor" aria-hidden="true" focusable="false">
@@ -219,6 +219,8 @@ class ReplyView {
 
     // SEKAI v2 Reply：payload = timestamp only
     const reference = `<$SEKAI:Reply::${msg.replyKey || msg.timestamp}> `;
+    this.selected ||= new Map();
+    this.selected.set(msg.replyKey || msg.timestamp, msg.version || 0);
 
     // 插入到当前光标位置
     const start = input.selectionStart || 0;

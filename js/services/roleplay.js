@@ -21,7 +21,7 @@ class Roleplay {
   static MAX_NAME = 16;
   static ROLES_KEY = 'nightcord-roleplay-roles';
   static ACTIVE_KEY = 'nightcord-roleplay-active';
-  static WIRE = /^\[角色:([^\[\]\r\n]+)\]([\s\S]+)$/;
+  static WIRE = /^\[角色:([^\[\]\r\n]+)\]([\s\S]*)$/;
 
   constructor({ settings, getRoom, reserved = () => [] }) {
     Object.assign(this, { settings, getRoom, reserved });
@@ -114,10 +114,10 @@ class Roleplay {
    * 否则按普通消息显示，避免用角色前缀伪造 AI 或系统消息。
    * @returns {{name: string, text: string} | null}
    */
-  decode(message, room) {
+  decode(message, room, recalled = false) {
     if (!this.inRoom(room) || typeof message !== 'string') return null;
     const match = Roleplay.WIRE.exec(message);
-    if (!match) return null;
+    if (!match || !recalled && !match[2]) return null;
     const checked = this.validate(match[1], []);
     if (!checked.ok || checked.name !== match[1]) return null;
     return { name: checked.name, text: match[2] };

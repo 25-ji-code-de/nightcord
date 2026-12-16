@@ -148,8 +148,19 @@ class StorageManager {
     }
   }
 
-  saveMessages(room, msgs) {
+  saveMessages(room, msgs, verified) {
     try {
+      if (Array.isArray(msgs) && typeof MessagePolicy !== 'undefined') {
+        const previous = JSON.parse(localStorage.getItem(this.storageKeyMessages(room)) || '[]');
+        const known = new Map((Array.isArray(previous) ? previous : []).filter(m => m?.version || m?.recalled || m?.unverified).map(m => [m.timestamp, m]));
+        const merged = new Map();
+        for (const msg of msgs) {
+          const old = merged.get(msg.timestamp) || known.get(msg.timestamp);
+          const confirmed = old?.unverified && verified?.has(msg.timestamp) && !msg.unverified && (msg.version || 0) >= (old.version || 0);
+          merged.set(msg.timestamp, old && !confirmed && !MessagePolicy.newer(old, msg) ? old : msg);
+        }
+        msgs = [...merged.values()].slice(-2000);
+      }
       localStorage.setItem(this.storageKeyMessages(room), JSON.stringify(msgs));
     } catch (e) {
       // QuotaExceeded: drop older half and retry once

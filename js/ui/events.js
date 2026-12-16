@@ -35,16 +35,17 @@ class ChatUIEvents {
       if (data.name === '系统') return;
 
       // 已确认消息的重放不能被误认作下一次同内容调用的回传。
-      const exists = this.ui.messages.some(
-        m => !m.localNakoMessageId && m.text === data.message && m.user === data.name
-          && m.profile?.id === data.user?.id && m.sender?.id === data.sender?.id && m.timestamp === data.timestamp
-      );
-      if (exists) return;
+      const existing = this.ui.messages.find(m => !m.localNakoMessageId && m.user !== '系统' && m.timestamp === data.timestamp);
+      if (existing) {
+        if (data.version || data.recalled || data.unverified) this.ui.publicHistory?.apply({ changes: [data] });
+        return;
+      }
 
       // 回传确认原预览，使用服务器时间和实际代发者，不能直接丢弃。
       if (data.isNako && this.ui.confirmLocalNakoMessage(data)) return;
 
-      this.ui.addChatMessage(data.name, data.message, data.timestamp, undefined, undefined, data.user, data.sender);
+      this.ui.addChatMessage(data.name, data.message, data.timestamp, undefined, undefined, data.user, data.sender, data);
+      if (data.recalled || data.unverified || data.version) return;
       const repeated = data.repeated || this.ui.messageFolds?.repeated({ timestamp: data.timestamp });
       // 提醒路由：同一条消息既回复我又 @ 我时，@ 赢 —— 一个人点一下给两条提醒是噪音。
       if (!repeated && this.ui.mentionsReady && !data.isNako && this.ui.currentUser?.id && data.user?.id
@@ -151,6 +152,7 @@ class ChatUIEvents {
         const { user, text, timestamp } = m;
         const { name, avatar, color } = this.ui.generateAvatar(user);
         return {
+          ...MessagePolicy.metadata(m),
           user: name,
           avatar,
           color,
@@ -197,7 +199,8 @@ class ChatUIEvents {
       const reasoning = data.reasoning || ''; // 思考过程
 
       // 完成流式显示
-      this.ui.finishStreamingMessage(data.messageId, data.user, cleanContent, reasoning);
+      if (data.questionId && !this.ui.messages.some(m => m.timestamp === data.questionId && !m.recalled && !m.unverified)) return;
+      this.ui.finishStreamingMessage(data.messageId, data.user, cleanContent, reasoning, data.questionId);
 
 
     });

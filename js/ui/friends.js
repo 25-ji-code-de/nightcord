@@ -93,7 +93,8 @@ class FriendsView {
     }
   }
   open(tab = this.tab) {
-    this.ui.directMessageView?.close(false); this.ui.sidebarFeatures?.close(false);
+    if (this.ui.directMessageView?.close(false, () => this.open(tab)) === false) return;
+    this.ui.sidebarFeatures?.close(false);
     this.ui.readingPosition?.leave();
     if (this.panel.hidden) {
       this.returnFocus = document.activeElement; this.scrollTop = this.ui.elements.chatlog.scrollTop;

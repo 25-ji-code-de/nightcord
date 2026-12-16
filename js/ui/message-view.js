@@ -17,11 +17,11 @@ class ChatMessageView {
    * @param {string} [avatar] - 发送者头像
    * @param {string} [color='bg-default'] - 头像背景颜色
    */
-  addChatMessage(user, message, timestamp, avatar, color, profile, sender) {
+  addChatMessage(user, message, timestamp, avatar, color, profile, sender, metadata) {
     if (user === '系统') {
       this.addSystemMessage(message, timestamp, avatar, color);
     } else {
-      this.addUserMessage(user, message, timestamp, avatar, color, profile, sender);
+      this.addUserMessage(user, message, timestamp, avatar, color, profile, sender, metadata);
     }
   }
 
@@ -39,11 +39,13 @@ class ChatMessageView {
    * 添加用户消息（保存到本地存储）
    * @private
    */
-  addUserMessage(user, message, timestamp, avatar, color, profile, sender) {
-    const messageData = { ...this.createMessageData(user, message, timestamp, avatar, color), profile, sender };
+  addUserMessage(user, message, timestamp, avatar, color, profile, sender, metadata) {
+    const state = metadata ? MessagePolicy.metadata(metadata) : {};
+    const messageData = { ...this.createMessageData(user, message, timestamp, avatar, color), profile, sender, ...state };
     this.ui.messages.push(messageData);
 
     const msgObj = {
+      ...state,
       user: messageData.user,
       text: message,
       timestamp: messageData.timestamp,
@@ -214,9 +216,9 @@ class ChatMessageView {
     msgDiv.appendChild(contentDiv);
 
     // 回复按钮（只给非系统消息添加）
-    if (msg.user !== '系统' && msg.timestamp && !msg.delivery) {
-      const replyBtn = this.ui.createReplyButton(msg);
-      msgDiv.appendChild(replyBtn);
+    if (msg.user !== '系统' && msg.timestamp && !msg.delivery && !msg.isStreaming && !msg.localNakoMessageId) {
+      if (!msg.recalled && !msg.unverified) msgDiv.appendChild(this.ui.createReplyButton(msg));
+      this.ui.messageActions?.decorate(msg, msgDiv, contentDiv);
     }
 
     return msgDiv;

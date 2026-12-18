@@ -17,6 +17,49 @@ function playbackAudio() {
     play: async () => {}, pause() { this.paused = true; }, remove() { this.removed = true; },
   };
 }
+
+test('VoiceUI stays hidden and can be destroyed without the Popover API or :popover-open', () => {
+  const busSource = readFileSync(new URL('../event-bus.js', import.meta.url), 'utf8');
+  const uiSource = readFileSync(new URL('../voice-ui.js', import.meta.url), 'utf8');
+  for (const [api, css, expectMatchesProbe] of [
+    [{}, { supports: () => false }, false],
+    [{ showPopover() {} }, { supports: query => query === 'selector(:popover-open)' }, false],
+    [{ hidePopover() {} }, { supports: query => query === 'selector(:popover-open)' }, false],
+    [{ showPopover() {}, hidePopover() {} }, { supports: () => false }, false],
+    [{ showPopover() {}, hidePopover() {} }, undefined, false],
+    [{ showPopover() {}, hidePopover() {} }, { supports: query => query === 'selector(:popover-open)' }, true],
+    [null, { supports: query => query === 'selector(:popover-open)' }, false],
+  ]) {
+    let matchesCalls = 0, hideCalls = 0;
+    const toolbar = { hidden: false };
+    const panel = api && {
+      ...api,
+      hidden: false,
+      ...(api.hidePopover ? { hidePopover() { hideCalls++; } } : {}),
+      matches(selector) { matchesCalls++; throw new DOMException(selector, 'SyntaxError'); },
+    };
+    const context = vm.createContext({
+      clearInterval,
+      ...(css ? { CSS: css } : {}),
+      document: { querySelector: selector => selector === '#voice-panel' ? panel : toolbar },
+    });
+    vm.runInContext(`${busSource}\n${uiSource}`, context);
+    const { bus, ui } = vm.runInContext('(() => { const bus = new EventBus(); return { bus, ui: new VoiceUI({}, bus) }; })()', context);
+    assert.equal(toolbar.hidden, true);
+    if (panel) assert.equal(panel.hidden, true);
+    assert.equal(matchesCalls, expectMatchesProbe ? 1 : 0);
+    bus.emit('voice:changed', { available: true, joined: false, busy: false, members: [], speaking: [], outputVolume: 1 });
+    assert.equal(toolbar.hidden, true);
+    if (panel) assert.equal(panel.hidden, true);
+    assert.equal(ui.isPanelOpen(), false);
+    ui.closePanel();
+    ui.destroy();
+    assert.equal(hideCalls, 0);
+  }
+  const missingToolbar = vm.createContext({ clearInterval, document: { querySelector: () => null } });
+  vm.runInContext(`${uiSource}\nnew VoiceUI({}, {}).destroy()`, missingToolbar);
+});
+
 function harness() {
   const audioContexts = [];
   const node = properties => ({ connections: new Set(), connect(target) { this.connections.add(target); }, disconnect() { this.connections.clear(); }, ...properties });

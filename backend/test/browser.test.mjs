@@ -367,3 +367,76 @@ test('browser identity, profiles, persistence, tabs, login/logout and blocked co
     await runtime?.dispose();
   }
 });
+
+test('legacy browsers without Popover API keep chat connected and hide voice', { timeout: 60_000 }, async () => {
+  const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+  const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.json': 'application/json' };
+  const server = createServer(async (req, res) => {
+    try {
+      const path = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://local').pathname).replace(/\/$/, '/index.html'));
+      if (!path.startsWith(root + sep)) { res.writeHead(403).end(); return; }
+      res.setHeader('Content-Type', mime[extname(path)] || 'application/octet-stream');
+      res.end(await readFile(path));
+    } catch { res.writeHead(404).end(); }
+  });
+  let runtime;
+  let browser;
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    runtime = createRuntime({}, {
+      origin,
+      bindings: {
+        VOICE_MODE: 'on', VOICE_ALLOWED_ROOMS: 'nightcord-default', VOICE_REQUIRE_PASS: 'false',
+        REALTIME_SFU_APP_ID: 'fixture', REALTIME_SFU_APP_SECRET: 'fixture',
+        REALTIME_TURN_KEY_ID: 'fixture', REALTIME_TURN_API_TOKEN: 'fixture',
+      },
+    });
+    const apiBase = String(await runtime.ready).replace(/\/$/, '');
+    browser = await chromium.launch({ executablePath: process.env.NIGHTCORD_TEST_CHROMIUM || undefined });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+    await context.route('**/*', route => (route.request().url().startsWith(origin) || route.request().url().startsWith(apiBase) ? route.continue() : route.abort()));
+    await context.addInitScript(({ wsBase, apiBase }) => {
+      delete HTMLElement.prototype.showPopover;
+      delete HTMLElement.prototype.hidePopover;
+      delete HTMLElement.prototype.togglePopover;
+      const nativeSupports = CSS.supports.bind(CSS);
+      CSS.supports = (...args) => (args.length === 1 && String(args[0]).includes(':popover-open') ? false : nativeSupports(...args));
+      window.__popoverMatchesCalls = 0;
+      const nativeMatches = Element.prototype.matches;
+      Element.prototype.matches = function (selector) {
+        if (String(selector).includes(':popover-open')) {
+          window.__popoverMatchesCalls++;
+          throw new DOMException(`Failed to execute 'matches' on 'Element': '${selector}' is not a valid selector.`, 'SyntaxError');
+        }
+        return nativeMatches.call(this, selector);
+      };
+      const nativeFetch = window.fetch.bind(window);
+      window.fetch = (url, options) => nativeFetch(String(url).replace('https://chat.nightcord.de5.net', apiBase), options);
+      const NativeWebSocket = window.WebSocket;
+      window.WebSocket = class extends NativeWebSocket {
+        constructor(url, protocols) { super(String(url).replace('wss://chat.nightcord.de5.net', wsBase), protocols); }
+      };
+      localStorage.setItem('nightcord-username', 'Legacy visitor');
+    }, { wsBase: apiBase.replace(/^http/, 'ws'), apiBase });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof nightcord !== 'undefined' && nightcord.chatRoom.wsManager.ready && nightcord.voice.state.available);
+    assert.equal(await page.evaluate(() => window.__popoverMatchesCalls), 0);
+    assert.equal(await page.locator('[data-voice-toolbar]').evaluate(el => el.hidden), true);
+    assert.equal(await page.locator('[data-voice-toolbar]').isVisible(), false);
+    assert.equal(await page.locator('#voice-panel').evaluate(el => el.hidden), true);
+    assert.equal(await page.locator('#voice-panel').isVisible(), false);
+    await page.locator('#messageInput').fill('Legacy browser message');
+    await page.locator('#messageInput').press('Enter');
+    await page.waitForFunction(() => nightcord.ui.messages.some(m => m.text === 'Legacy browser message'));
+    await page.evaluate(() => nightcord.voiceUI.destroy());
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise(resolve => server.close(resolve));
+    await runtime?.dispose();
+  }
+});

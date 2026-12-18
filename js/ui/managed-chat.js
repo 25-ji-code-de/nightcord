@@ -22,7 +22,7 @@ class ManagedChatView {
     ui.managedChat = this;
     ui.currentRoom = id; ui.localNakoMessages.clear();
     ui.elements.main.classList.add('managed-chat');
-    document.querySelector('#voice-panel')?.hidePopover?.();
+    try { document.querySelector('#voice-panel')?.hidePopover?.(); } catch {}
     ui.uploads.setFileUploadMenuOpen(false);
     ui.setupChatRoom(text => this.send(text));
     this.clear();

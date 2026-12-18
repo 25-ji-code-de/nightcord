@@ -1,10 +1,24 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 class VoiceUI {
+  static supportsPopover(root) {
+    if (typeof root?.showPopover !== 'function' || typeof root.hidePopover !== 'function'
+        || typeof root.matches !== 'function'
+        || !globalThis.CSS?.supports?.('selector(:popover-open)')) return false;
+    try { root.matches(':popover-open'); return true; }
+    catch { return false; }
+  }
   constructor(manager, eventBus) {
     this.manager = manager;
-    this.root = document.querySelector('#voice-panel');
-    if (!this.root) return;
+    const root = document.querySelector('#voice-panel');
     this.toolbar = document.querySelector('[data-voice-toolbar]');
+    if (!this.toolbar) return;
+    // An unknown pseudo-class throws in matches(), even during the first render.
+    if (!VoiceUI.supportsPopover(root)) {
+      this.toolbar.hidden = true;
+      if (root) root.hidden = true;
+      return;
+    }
+    this.root = root;
     this.toggle = this.toolbar.querySelector('[data-voice-toggle]');
     this.label = this.toolbar.querySelector('[data-voice-label]');
     this.count = this.toolbar.querySelector('[data-voice-count]');
@@ -85,13 +99,13 @@ class VoiceUI {
       if (event.newState === 'open') { this.positionPanel(); this.showView('call'); }
     }, options);
     this.root.addEventListener('toggle', () => {
-      const open = this.root.matches(':popover-open');
+      const open = this.isPanelOpen();
       this.toggle.setAttribute('aria-expanded', String(open));
       if (!open) { this.selectedMember = null; this.showView('call'); }
       this.syncClock();
     }, options);
     window.addEventListener('resize', () => {
-      if (this.root.matches(':popover-open')) this.positionPanel();
+      if (this.isPanelOpen()) this.positionPanel();
     }, options);
     document.addEventListener('focusin', event => {
       if (!this.toolbar.contains(event.target)) this.closePanel();
@@ -108,8 +122,9 @@ class VoiceUI {
     this.root.style.setProperty('--voice-panel-left', `${Math.max(12, Math.min(anchor.right - width, window.innerWidth - width - 12))}px`);
     this.root.style.setProperty('--voice-panel-height', `${Math.max(0, window.innerHeight - top - 12)}px`);
   }
+  isPanelOpen() { return this.root?.matches(':popover-open') ?? false; }
   closePanel() {
-    if (!this.root.matches(':popover-open')) return;
+    if (!this.isPanelOpen()) return;
     const restoreFocus = this.root.contains(document.activeElement);
     this.root.hidePopover();
     if (restoreFocus && !this.toolbar.hidden) this.toggle.focus({ preventScroll: true });
@@ -157,7 +172,7 @@ class VoiceUI {
     this.volumeOutput.textContent = value;
   }
   syncClock() {
-    const running = this.state?.joined && this.root.matches(':popover-open');
+    const running = this.state?.joined && this.isPanelOpen();
     if (!running) { clearInterval(this.clock); this.clock = null; }
     else if (!this.clock) this.clock = setInterval(() => this.renderElapsed(), 1000);
     this.renderElapsed();
@@ -299,12 +314,12 @@ class VoiceUI {
       for (const item of state.devices || []) this.device.add(new Option(item.label || '麦克风', item.deviceId));
       if ([...this.device.options].some(option => option.value === value)) this.device.value = value;
     }
-    if (this.root.matches(':popover-open')) {
+    if (this.isPanelOpen()) {
       if (focusConnectingControl) this.leave.focus({ preventScroll: true });
       if (focusJoinedControl) this.mic.focus({ preventScroll: true });
-    }
-    if (!state.joined && this.wasJoined && this.root.matches(':popover-open')) {
-      this.selectedMember = null; this.showView('call'); this.join.focus({ preventScroll: true });
+      if (!state.joined && this.wasJoined) {
+        this.selectedMember = null; this.showView('call'); this.join.focus({ preventScroll: true });
+      }
     }
     this.wasJoined = state.joined;
   }

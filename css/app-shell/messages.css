@@ -386,6 +386,24 @@
   align-items: center;
   gap: 12px;
 }
+.input-box.is-over {
+  box-shadow: inset 0 0 0 1px rgb(var(--sekai-danger, 239 102 124) / .7);
+}
+.composer-counter {
+  flex-shrink: 0;
+  font: 11px/1.4 var(--sekai-font-mono, "JetBrains Mono", "Consolas", monospace);
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--nc-text-muted, 189 189 189));
+  white-space: nowrap;
+  user-select: none;
+}
+.composer-counter[hidden] {
+  display: none;
+}
+.composer-counter.is-over {
+  color: #ffb5bc;
+  font-weight: 600;
+}
 .input {
   flex: 1;
   min-width: 0;

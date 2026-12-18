@@ -217,6 +217,16 @@
     min-height: 44px; /* 保证最小触控高度 */
   }
 
+  .composer-counter {
+    position: absolute;
+    right: 10px;
+    bottom: calc(100% + 4px);
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgb(var(--nc-panel, 47 42 63) / .92);
+    pointer-events: none;
+  }
+
   .input-btn {
     width: 32px; /* 较小的视觉尺寸 */
     height: 32px;

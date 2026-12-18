@@ -125,7 +125,11 @@
       input.setSelectionRange(newCursorPos, newCursorPos);
       input.focus();
 
-      this.handleInput({ target: input, key: null });
+      if (typeof Event !== 'undefined' && typeof input.dispatchEvent === 'function') {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        this.handleInput({ target: input, key: null });
+      }
     }
 
     handleInput(e) {

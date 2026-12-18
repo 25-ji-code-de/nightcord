@@ -157,6 +157,7 @@ class DirectMessageView {
     label.append(this.element('span', 'dm-sr-only', '消息'));
     this.input = this.element('textarea', 'dm-input'); this.input.id = 'dm-input'; this.input.maxLength = 256; this.input.rows = 1;
     this.input.placeholder = '写一条私信…'; label.append(this.input);
+    if (typeof InputHistory !== 'undefined') this.inputHistory = new InputHistory(this.input);
     this.input.addEventListener('input', () => {
       if (this.active) this.manager.drafts.set(this.active, this.input.value);
       this.resizeInput();
@@ -269,6 +270,7 @@ class DirectMessageView {
     else this.filter = 'all';
     this.panel.classList.add('has-active');
     this.input.value = this.manager.drafts.get(id) || '';
+    this.inputHistory?.reset(this.input.value);
     this.autocomplete.hideList(); this.headerSignature = ''; this.logSignature = '';
     this.render(); void this.load();
     this.resizeInput();
@@ -294,7 +296,7 @@ class DirectMessageView {
     }
     if (!manager.user) {
       this.changeView();
-      this.active = null; this.input.value = ''; this.reply.replaceChildren(); this.autocomplete.hideList();
+      this.active = null; this.input.value = ''; this.inputHistory?.reset(''); this.reply.replaceChildren(); this.autocomplete.hideList();
       this.dismissToast(); this.log.replaceChildren(this.request); this.error.textContent = '';
       this.threadHeader.replaceChildren(); this.request.replaceChildren(); this.requestActions.replaceChildren(); this.counter.textContent = '0 / 256';
       this.headerSignature = ''; this.logSignature = '';
@@ -593,6 +595,15 @@ class DirectMessageView {
     const content = payload || { kind: 'text', text: this.input.value };
     if (!content.text.trim()) return;
     if (!payload) {
+      if (typeof MessageCommands !== 'undefined' && content.text.includes('[]')) {
+        const cleaned = MessageCommands.stripEmptyBrackets(content.text);
+        if (!cleaned.trim()) {
+          this.input.value = ''; this.inputHistory?.reset(''); this.manager.drafts.delete(this.active); this.resizeInput();
+          this.autocomplete.hideList(); this.input.focus();
+          return;
+        }
+        content.text = cleaned;
+      }
       const code = /^\s*\[([^\]\n]+)\]\s*$/.exec(content.text)?.[1];
       const sticker = code && this.ui.stickerService?.getStickers().find(item => item.code === code);
       if (sticker) { content.kind = 'sticker'; content.text = sticker.category + '/' + sticker.label; }
@@ -602,7 +613,7 @@ class DirectMessageView {
       content.replyTo = this.replyTo; content.replyVersion = this.replyVersion;
     }
     const id = this.active;
-    this.input.value = ''; this.manager.drafts.delete(id); this.resizeInput();
+    this.input.value = ''; this.inputHistory?.reset(''); this.manager.drafts.delete(id); this.resizeInput();
     this.replyTo = null; this.reply.replaceChildren(); this.autoScroll = true; this.autocomplete.hideList();
     // Keep the editor focused immediately. A late acknowledgement must not
     // steal focus from a dialog or another conversation.
@@ -644,6 +655,7 @@ class DirectMessageView {
   }
   destroy() {
     this.changeView(); this.dismissToast(); this.nav?.removeEventListener('click', this.openFromNav);
+    this.inputHistory?.destroy();
     this.autocomplete.destroy();
     this.off.forEach(off => off?.()); this.resizeObserver.disconnect(); clearTimeout(this.toastTimer); this.toast?.remove(); this.panel.remove();
     document.removeEventListener('click', this.navigation, true); document.removeEventListener('visibilitychange', this.resume);

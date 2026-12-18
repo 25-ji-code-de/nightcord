@@ -57,4 +57,152 @@ test('composer uploads preserve text, Unicode metadata and recover from failure'
  await t.test('empty AI prompt shows feedback without sending or calling the model',async t=>{
   const p=await fixture(t);await p.evaluate(()=>{window.asks=0;ui.eventBus.on('nako:ask',()=>asks++)});await p.locator('#messageInput').fill('/nako');await p.locator('#messageInput').press('Enter');assert.equal(await p.evaluate(()=>asks),0);assert.deepEqual(await p.evaluate(()=>sent),[]);assert.equal(await p.locator('#messageInput').inputValue(),'/nako');
  });
+ await t.test('sending is blocked while uploads are active and concurrent progress stays visible until all settle',async t=>{
+  const p=await fixture(t);
+  await p.evaluate(()=>{
+   window.resolvers=[];
+   ui.fileUploadService.upload=(file,name,progress)=>new Promise(resolve=>{
+    progress(30);
+    window.resolvers.push({name,resolve});
+   });
+   window.u1=ui.handleFileUpload(new File(['a'],'same.txt',{type:'text/plain'}),'file');
+   window.u2=ui.handleFileUpload(new File(['b'],'same.txt',{type:'text/plain'}),'file');
+  });
+  await p.waitForFunction(()=>window.resolvers.length===2);
+  await p.locator('#messageInput').press('Enter');
+  const during=await p.evaluate(()=>({
+   sent:[...sent],
+   value:input.value,
+   hidden:ui.elements.uploadProgress.classList.contains('hidden'),
+   label:ui.elements.uploadFilename.textContent,
+   lastMsg:ui.messages.at(-1)?.text||''
+  }));
+  assert.deepEqual(during.sent,[]);
+  assert.match(during.value,/\[上传中: same\.txt\.\.\.\]/);
+  assert.match(during.value,/\[上传中: same\.txt #2\.\.\.\]/);
+  assert.equal(during.hidden,false);
+  assert.match(during.label,/共 2 个/);
+  assert.match(during.lastMsg,/正在上传/);
+
+  await p.evaluate(async()=>{
+   window.resolvers[0].resolve({uuid:'id-one',kind:'file',size:1});
+   await window.u1;
+  });
+  await p.locator('#messageInput').press('Enter');
+  const afterFirst=await p.evaluate(()=>({
+   sent:[...sent],
+   hidden:ui.elements.uploadProgress.classList.contains('hidden'),
+   hasPending:ui.hasPendingUploads(),
+   value:input.value
+  }));
+  assert.deepEqual(afterFirst.sent,[]);
+  assert.equal(afterFirst.hidden,false);
+  assert.equal(afterFirst.hasPending,true);
+  assert.match(afterFirst.value,/id-one/);
+  assert.match(afterFirst.value,/\[上传中: same\.txt #2\.\.\.\]/);
+
+  await p.evaluate(async()=>{
+   window.resolvers[1].resolve({uuid:'id-two',kind:'file',size:1});
+   await window.u2;
+  });
+  const afterAll=await p.evaluate(()=>({
+   hidden:ui.elements.uploadProgress.classList.contains('hidden'),
+   hasPending:ui.hasPendingUploads(),
+   value:input.value
+  }));
+  assert.equal(afterAll.hidden,true);
+  assert.equal(afterAll.hasPending,false);
+  assert.match(afterAll.value,/id-one/);
+  assert.match(afterAll.value,/id-two/);
+  assert.doesNotMatch(afterAll.value,/上传中/);
+
+  await p.locator('#messageInput').press('Enter');
+  const sentAfter=await p.evaluate(()=>sent);
+  assert.equal(sentAfter.length,1);
+  assert.match(sentAfter[0],/id-one/);
+  assert.match(sentAfter[0],/id-two/);
+ });
+ await t.test('main composer counter shows near 256 chars and preserves oversized tokens without truncating',async t=>{
+  const p=await fixture(t);
+  const inputLoc=p.locator('#messageInput');
+  const counterLoc=p.locator('#messageCounter');
+  await inputLoc.fill('a'.repeat(199));
+  assert.equal(await counterLoc.isVisible(),false);
+  await inputLoc.fill('a'.repeat(200));
+  assert.equal(await counterLoc.isVisible(),true);
+  assert.equal(await counterLoc.textContent(),'200 / 256');
+  assert.equal(await counterLoc.evaluate(el=>el.classList.contains('is-over')),false);
+
+  const oversized='a'.repeat(240)+'<$SEKAI:Stamp::stamp0042>';
+  await inputLoc.fill(oversized);
+  assert.equal(await inputLoc.inputValue(),oversized);
+  assert.equal(await counterLoc.textContent(),`${oversized.length} / 256`);
+  assert.equal(await counterLoc.evaluate(el=>el.classList.contains('is-over')),true);
+  assert.equal(await inputLoc.getAttribute('aria-invalid'),'true');
+  await inputLoc.press('Enter');
+  assert.deepEqual(await p.evaluate(()=>sent),[]);
+  assert.equal(await inputLoc.inputValue(),oversized);
+ });
+ await t.test('empty brackets, unclosed spoilers and malformed SEKAI v2 are guarded in the browser composer',async t=>{
+  const p=await fixture(t);
+  const inputLoc=p.locator('#messageInput');
+  await inputLoc.fill('[]');
+  await inputLoc.press('Enter');
+  assert.equal(await inputLoc.inputValue(),'');
+  assert.deepEqual(await p.evaluate(()=>sent),[]);
+
+  await inputLoc.fill('你好 []');
+  await inputLoc.press('Enter');
+  assert.equal(await p.evaluate(()=>sent.at(-1)),'你好');
+
+  await inputLoc.fill('||剧透未闭合');
+  await inputLoc.press('Enter');
+  assert.equal(await inputLoc.inputValue(),'||剧透未闭合');
+  assert.equal(await p.evaluate(()=>sent.length),1);
+  assert.match(await p.evaluate(()=>ui.messages.at(-1).text),/未闭合/);
+
+  await inputLoc.fill('＜$sekai：Format：color＝ff0000：高亮＞');
+  await inputLoc.press('Enter');
+  assert.equal(await p.evaluate(()=>sent.at(-1)),'<$SEKAI:Format:color=ff0000:高亮>');
+ });
+ await t.test('undo and redo after upload completion never resurrect upload placeholders',async t=>{
+  const p=await fixture(t);
+  const inputLoc=p.locator('#messageInput');
+  await inputLoc.focus();
+  await p.keyboard.type('看图：');
+  await p.evaluate(()=>{
+   ui.fileUploadService.upload=()=>new Promise(resolve=>{ window.finishUpload=resolve; });
+   window.pendingUpload=ui.handleFileUpload(new File(['img'],'pic.png',{type:'image/png'}),'image');
+  });
+  await p.waitForFunction(()=>typeof window.finishUpload==='function');
+  await p.keyboard.type(' 好看');
+  assert.equal(await inputLoc.inputValue(),'看图：[上传中: pic.png...] 好看');
+
+  await p.evaluate(async()=>{
+   window.finishUpload({uuid:'img-123',kind:'image',w:10,h:10,size:1});
+   await window.pendingUpload;
+  });
+  const withToken=await inputLoc.inputValue();
+  assert.match(withToken,/^看图：<\$\w+:Image:.*:img-123> 好看$/);
+
+  await inputLoc.press('Control+z');
+  const afterUndoWord=await inputLoc.inputValue();
+  assert.match(afterUndoWord,/^看图：<\$\w+:Image:.*:img-123> $/);
+  assert.doesNotMatch(afterUndoWord,/上传中/);
+
+  await inputLoc.press('Control+z');
+  const afterUndoSpace=await inputLoc.inputValue();
+  assert.match(afterUndoSpace,/^看图：<\$\w+:Image:.*:img-123>$/);
+  assert.doesNotMatch(afterUndoSpace,/上传中/);
+
+  await inputLoc.press('Control+z');
+  assert.equal(await inputLoc.inputValue(),'看图：');
+
+  await inputLoc.press('Control+y');
+  assert.equal(await inputLoc.inputValue(),afterUndoSpace);
+  await inputLoc.press('Control+y');
+  assert.equal(await inputLoc.inputValue(),afterUndoWord);
+  await inputLoc.press('Control+y');
+  assert.equal(await inputLoc.inputValue(),withToken);
+ });
 });

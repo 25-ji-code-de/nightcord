@@ -446,5 +446,67 @@ test('text tools insert into the draft and round-trip through the message render
     assert.equal(await page.evaluate(() => replyJumps), 1);
     assert.equal(await page.locator('button:not([type])').count(), 0);
   });
+
+  await t.test('Ctrl+Z and Ctrl+Y cleanly undo and redo typing, brackets, format tools and stickers', async () => {
+    const stickerBtn = page.getByRole('button', { name: '表情', exact: true });
+    const list = page.locator('#mention-list');
+    await page.evaluate(() => { ui.clearChatInput(); });
+    await input.focus();
+
+    // 1. Typing words, auto-paired brackets, and backspace pair deletion
+    await page.keyboard.type('hello ');
+    await page.keyboard.type('world');
+    await input.press('[');
+    assert.equal(await input.inputValue(), 'hello world[]');
+    await input.press('Backspace');
+    assert.equal(await input.inputValue(), 'hello world');
+
+    await input.press('Control+z');
+    assert.equal(await input.inputValue(), 'hello world[]');
+    await input.press('Control+z');
+    assert.equal(await input.inputValue(), 'hello world');
+    await input.press('Control+z');
+    assert.equal(await input.inputValue(), 'hello ');
+    await input.press('Control+y');
+    assert.equal(await input.inputValue(), 'hello world');
+    await input.press('Control+Shift+Z');
+    assert.equal(await input.inputValue(), 'hello world[]');
+    await input.press('Control+z');
+    assert.equal(await input.inputValue(), 'hello world');
+
+    // 2. Format panel wrapping restores original text and selection on Ctrl+Z
+    await input.evaluate(el => el.setSelectionRange(6, 11));
+    await trigger.click();
+    await panel.locator('[data-mark=bold]').click();
+    assert.equal(await input.inputValue(), 'hello **world**');
+    await input.press('Control+z');
+    assert.equal(await input.inputValue(), 'hello world');
+    assert.deepEqual(await input.evaluate(el => [el.selectionStart, el.selectionEnd]), [6, 11]);
+    await input.press('Control+y');
+    assert.equal(await input.inputValue(), 'hello **world**');
+
+    // 3. Sticker button cancel leaves no phantom [] in undo or redo; picking undoes cleanly
+    await stickerBtn.click();
+    assert.equal(await input.inputValue(), 'hello **world**[]');
+    await page.keyboard.press('Escape');
+    assert.equal(await input.inputValue(), 'hello **world**');
+    await input.press('Control+y');
+    assert.equal(await input.inputValue(), 'hello **world**');
+
+    await stickerBtn.click();
+    await list.locator('[data-code="mzk_笑"]').click();
+    assert.equal(await input.inputValue(), 'hello **world**[mzk_笑]');
+    await input.press('Control+z');
+    assert.equal(await input.inputValue(), 'hello **world**');
+    await input.press('Control+y');
+    assert.equal(await input.inputValue(), 'hello **world**[mzk_笑]');
+
+    // 4. Sending resets undo history so Ctrl+Z never resurrects sent messages
+    await input.press('Enter');
+    await page.evaluate(() => ui.eventBus.emit('message:sent', { message: sent.at(-1) }));
+    assert.equal(await input.inputValue(), '');
+    await input.press('Control+z');
+    assert.equal(await input.inputValue(), '');
+  });
   assert.deepEqual(errors, []);
 });

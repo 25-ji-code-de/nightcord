@@ -65,18 +65,28 @@ class ManagedChatView {
   }
   send(text) {
     if (!this.writable()) return false;
-    const content = { kind: 'text', text };
+    let body = String(text || '').trim();
+    if (!body) return false;
+    if (typeof MessageCommands !== 'undefined') {
+      const typeSource = typeof SekaiRenderer !== 'undefined' ? SekaiRenderer.V2_TYPE_SOURCE : undefined;
+      const prepared = MessageCommands.prepare(body, typeSource);
+      if (prepared.emptyAfterCleanup) { this.ui.clearChatInput(); return false; }
+      if (prepared.error) { this.ui.showError(prepared.error); return false; }
+      body = prepared.text;
+    }
+    const content = { kind: 'text', text: body };
     // The shared reply UI uses a room-local sequence for managed messages.
-    const reply = /<\$SEKAI:Reply::(\d+)>\s*/i.exec(text);
-    if (reply && this.ui.replyTargets(text).includes(Number(reply[1]))) {
+    const reply = /<\$SEKAI:Reply::(\d+)>\s*/i.exec(body);
+    if (reply && this.ui.replyTargets(body).includes(Number(reply[1]))) {
       content.replyTo = Number(reply[1]);
       content.replyVersion = this.ui.replies.selected?.get(content.replyTo);
-      const ids = this.ui.replyTargets(text);
+      const ids = this.ui.replyTargets(body);
       if (ids.length > 1) content.replyVersions = Object.fromEntries(ids.map(id => [id, this.ui.replies.selected?.get(id)]));
       if (ids.some(id => this.manager.messages.get(id)?.recalled)) { this.ui.showError('原消息已撤回，请移除引用后再发送。'); return false; }
-      content.text = (text.slice(0, reply.index) + text.slice(reply.index + reply[0].length)).trim();
+      content.text = (body.slice(0, reply.index) + body.slice(reply.index + reply[0].length)).trim();
     }
     if (!content.text) return false;
+    if (content.text.length > 256) { this.ui.showError('消息超过 256 字符，请缩短后重试。'); return false; }
     const code = /^\[([^\]\n]+)\]$/.exec(content.text)?.[1];
     const sticker = code && this.ui.stickerService?.getStickers().find(item => item.code === code);
     if (sticker) { content.kind = 'sticker'; content.text = sticker.category + '/' + sticker.label; }

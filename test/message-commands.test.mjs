@@ -169,3 +169,87 @@ test('loading an old AI reply does not confirm a new identical preview', () => {
   assert.equal(conversation.pending.size, 0);
   assert.equal(conversation.messages.length, 2);
 });
+
+test('send-side SEKAI v2 repair fixes IME typos, casing, missing colons and closers safely', () => {
+  const h = fixture();
+  const Parser = vm.runInContext('SekaiParser', h.context);
+  const parser = new Parser();
+
+  const cases = [
+    ['＜$SEKAI：Format：color＝ff0000：注意：中文；保留＞', '<$SEKAI:Format:color=ff0000:注意：中文；保留>'],
+    ['<￥sekai: Stamp : stamp0042 >', '<$SEKAI:Stamp:: stamp0042 >'],
+    ['<$sekai:Stamp:stamp0042>', '<$SEKAI:Stamp::stamp0042>'],
+    ['<$SEKAI:Reply:1712345678901>', '<$SEKAI:Reply::1712345678901>'],
+    ['<$SEKAI:Embed:https://example.com/song>', '<$SEKAI:Embed::https://example.com/song>'],
+    ['<$SEKAI:Image:https://example.com/a.png>', '<$SEKAI:Image::https://example.com/a.png>'],
+    ['<$SEKAI:Reply::1712345678901 你好', '<$SEKAI:Reply::1712345678901> 你好'],
+    ['<$SEKAI:Format:color=ff0000:红色的字', '<$SEKAI:Format:color=ff0000:红色的字>'],
+    ['<$SEKAI:Code:lang=js>\nconst x = 1;\n<&sekai>', '<$SEKAI:Code:lang=js>\nconst x = 1;\n<&SEKAI>'],
+    ['<$SEKAI:Code:lang=js>\nconst x = 1;', '<$SEKAI:Code:lang=js>\nconst x = 1;\n<&SEKAI>'],
+  ];
+
+  for (const [input, expected] of cases) {
+    const repaired = h.commands.constructor.repairSekaiV2(input);
+    assert.equal(repaired, expected, `repair(${input})`);
+    const tokens = parser.tokenizeV2(repaired);
+    assert.ok(tokens.some(t => t.type === 'sekai'), `repaired token should parse: ${repaired}`);
+  }
+
+  // Code spans, invalid types, and truncated UUIDs must stay untouched.
+  for (const untouched of [
+    '`<$sekai:Stamp:stamp0042>`',
+    '```\n<$sekai:Reply:123>\n```',
+    '<$SEKAI:123::payload>',
+    '<$SEKAI:Image:w=100;h=100:550e8400-e29b-41d4',
+    '<$SEKAI:Format:enc=base64:abc'
+  ]) {
+    assert.equal(h.commands.constructor.repairSekaiV2(untouched), untouched);
+  }
+
+  assert.equal(h.commands.submit('＜$sekai：Format：color＝ff0000：中文English＞'), true);
+  assert.equal(h.sent.at(-1), '<$SEKAI:Format:color=ff0000:中文English>');
+});
+
+test('empty [] pairs are stripped before send without affecting code, SEKAI tokens or URLs', () => {
+  const h = fixture();
+  assert.equal(h.commands.submit('[]'), false);
+  assert.equal(h.commands.submit('[] [[]]'), false);
+  assert.equal(h.sent.length, 0);
+  assert.equal(h.errors.length, 0);
+
+  assert.equal(h.commands.submit('你好 []'), true);
+  assert.equal(h.sent.at(-1), '你好');
+
+  assert.equal(h.commands.submit('前 [] 后'), true);
+  assert.equal(h.sent.at(-1), '前 后');
+
+  assert.equal(h.commands.submit('前[]后'), true);
+  assert.equal(h.sent.at(-1), '前后');
+
+  assert.equal(h.commands.submit('`const a = []` []'), true);
+  assert.equal(h.sent.at(-1), '`const a = []`');
+
+  assert.equal(h.commands.submit('<$SEKAI:Code::const a = []> []'), true);
+  assert.equal(h.sent.at(-1), '<$SEKAI:Code::const a = []>');
+
+  assert.equal(h.commands.submit('https://example.com/?a[]=1 []'), true);
+  assert.equal(h.sent.at(-1), 'https://example.com/?a[]=1');
+});
+
+test('unclosed or multiline || spoilers are blocked while valid spoilers and code pass', () => {
+  const h = fixture();
+  assert.equal(h.commands.submit('||剧透内容'), false);
+  assert.match(h.errors.at(-1), /未闭合/);
+
+  assert.equal(h.commands.submit('||第一行\n第二行||'), false);
+  assert.match(h.errors.at(-1), /不能跨行/);
+
+  assert.equal(h.commands.submit('||已闭合|| 和 ||没闭合'), false);
+  assert.match(h.errors.at(-1), /未闭合/);
+  assert.equal(h.sent.length, 0);
+
+  assert.equal(h.commands.submit('||正常剧透||'), true);
+  assert.equal(h.commands.submit('`a || b` 和 ||剧透||'), true);
+  assert.equal(h.commands.submit('<$SEKAI:Code::a || b>'), true);
+  assert.equal(h.sent.length, 3);
+});

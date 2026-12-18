@@ -105,6 +105,7 @@ class UIManager {
       chatroom: document.querySelector("#chatroom"),
       chatlog: document.querySelector("#messages"),
       chatInput: document.querySelector("#messageInput"),
+      messageCounter: document.querySelector("#messageCounter"),
       stickerButton: document.querySelector('#stickerBtn'),
       roster: document.querySelector("#online-users"),
       voiceRoster: document.querySelector("#voice-users"),
@@ -364,6 +365,8 @@ class UIManager {
   _removePlaceholder(...args) { return this.uploads._removePlaceholder(...args); }
 
   handleFileUpload(...args) { return this.uploads.handleFileUpload(...args); }
+
+  hasPendingUploads() { return !!this._uploads?.hasPendingUploads(); }
 
   extractAudioMetadata(...args) { return this.attachmentMessages.extractAudioMetadata(...args); }
 

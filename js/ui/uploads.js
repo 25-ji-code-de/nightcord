@@ -2,7 +2,48 @@
  * Copyright (C) 2025 The 25-ji-code-de Team */
 /** UploadView: uploads component; ui supplies shared presentation context. */
 class UploadView {
-  constructor(ui) { this.ui = ui; }
+  constructor(ui) {
+    this.ui = ui;
+    this.activeUploads = new Map();
+    this.nextUploadId = 0;
+    this.roomListenersBound = false;
+  }
+
+  hasPendingUploads() {
+    if (this.ui.managedChat) return false;
+    const room = this.ui.currentRoom;
+    for (const item of this.activeUploads.values()) {
+      if (item.room === room) return true;
+    }
+    return false;
+  }
+
+  _activeRoomUploads() {
+    if (this.ui.managedChat) return [];
+    const room = this.ui.currentRoom;
+    const active = [];
+    for (const item of this.activeUploads.values()) {
+      if (item.room === room) active.push(item);
+    }
+    return active;
+  }
+
+  _syncUploadProgress(preferred = null) {
+    const { uploadProgress, uploadFilename, uploadPercent, uploadFill } = this.ui.elements || {};
+    if (!uploadProgress || !uploadFilename || !uploadPercent || !uploadFill) return;
+    const active = this._activeRoomUploads();
+    if (!active.length) {
+      uploadProgress.classList.add('hidden');
+      return;
+    }
+    const current = (preferred && active.includes(preferred)) ? preferred : active[active.length - 1];
+    uploadProgress.classList.remove('hidden');
+    uploadFilename.textContent = active.length > 1
+      ? `${current.filename}（共 ${active.length} 个上传中）`
+      : current.filename;
+    uploadPercent.textContent = `${current.percent}%`;
+    uploadFill.style.width = `${current.percent}%`;
+  }
 
   setFileUploadMenuOpen(open) {
     this.ui.elements.fileUploadMenu?.classList.toggle('hidden', !open);
@@ -18,6 +59,13 @@ class UploadView {
     if (!attachmentBtn || !fileUploadMenu) {
       console.warn('文件上传初始化失败: 未找到必需的元素');
       return;
+    }
+
+    if (!this.roomListenersBound) {
+      this.roomListenersBound = true;
+      for (const event of ['room:changed', 'chat:cleared']) {
+        this.ui.eventBus?.on(event, () => this._syncUploadProgress());
+      }
     }
 
     // 点击附件按钮显示/隐藏菜单
@@ -181,6 +229,7 @@ class UploadView {
   _insertPlaceholder(chatInput, placeholder) {
     if (!chatInput) return false;
 
+    this.ui.composer?.history?.snapshotSelection();
     const cursorPos = chatInput.selectionStart ?? chatInput.value.length;
     const selectionEnd = chatInput.selectionEnd ?? cursorPos;
     const textBefore = chatInput.value.substring(0, cursorPos);
@@ -219,10 +268,12 @@ class UploadView {
       } else {
         chatInput.setSelectionRange(currentPos, currentPos);
       }
+      this.ui.composer?.history?.resolvePlaceholder(placeholder, fileMsg);
     } else {
       const text = chatInput.value;
       chatInput.value = text + (text.length > 0 && !text.endsWith(' ') ? ' ' : '') + fileMsg;
       chatInput.scrollTop = chatInput.scrollHeight;
+      this.ui.composer?.history?.resolvePlaceholder(placeholder, '');
     }
 
     chatInput.focus();
@@ -232,6 +283,7 @@ class UploadView {
   _removePlaceholder(chatInput, placeholder, placeholderInserted) {
     if (chatInput && placeholderInserted && chatInput.value.includes(placeholder)) {
       chatInput.value = chatInput.value.replace(placeholder, '');
+      this.ui.composer?.history?.resolvePlaceholder(placeholder, '');
       chatInput.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }
@@ -248,9 +300,21 @@ class UploadView {
       return;
     }
 
-    const placeholder = `[上传中: ${file.name}...]`;
+    let placeholder = `[上传中: ${file.name}...]`;
+    if (chatInput && chatInput.value.includes(placeholder)) {
+      let suffix = 2;
+      while (chatInput.value.includes(`[上传中: ${file.name} #${suffix}...]`)) suffix++;
+      placeholder = `[上传中: ${file.name} #${suffix}...]`;
+    }
     const placeholderInserted = this._insertPlaceholder(chatInput, placeholder);
-    this._showUploadProgress(uploadProgress, uploadFilename, uploadPercent, uploadFill, file.name);
+    const uploadId = ++this.nextUploadId;
+    const uploadEntry = { room, filename: file.name, percent: 0, placeholder };
+    this.activeUploads.set(uploadId, uploadEntry);
+    if (this._activeRoomUploads().length === 1) {
+      this._showUploadProgress(uploadProgress, uploadFilename, uploadPercent, uploadFill, file.name);
+    } else {
+      this._syncUploadProgress(uploadEntry);
+    }
 
     try {
       // Pre-read image dimensions so v2 upload can store w/h in meta
@@ -268,13 +332,13 @@ class UploadView {
       // 进度条是「假进度」：传输映射到 ~0–92%，等服务端落盘时缓爬到 99%，
       // 真正 2xx 后才到 100%。全程只显示百分比，不切换文案。
       const result = await this.ui.fileUploadService.upload(file, file.name, (percent) => {
-        uploadPercent.textContent = `${percent}%`;
-        uploadFill.style.width = `${percent}%`;
+        uploadEntry.percent = percent;
+        this._syncUploadProgress(uploadEntry);
       }, extra);
 
       // 服务端已响应；拼 token 期间保持 100%，避免条先消失、输入框还是占位符
-      uploadPercent.textContent = '100%';
-      uploadFill.style.width = '100%';
+      uploadEntry.percent = 100;
+      this._syncUploadProgress(uploadEntry);
 
       const id = result.uuid || result.key;
       const kind = result.kind || extra.kind || 'file';
@@ -283,14 +347,15 @@ class UploadView {
 
       if (this.ui.managedChat || this.ui.currentRoom !== room) return;
       this._replacePlaceholderInInput(chatInput, placeholder, fileMsg, placeholderInserted);
-      uploadProgress.classList.add('hidden');
 
     } catch (error) {
       if (this.ui.managedChat || this.ui.currentRoom !== room) return;
       console.error('文件上传失败:', error);
-      uploadProgress.classList.add('hidden');
       this.ui.addChatMessage('系统', `文件上传失败: ${error.message}`, Date.now(), this.ui.systemIcon, 'bg-red-600');
       this._removePlaceholder(chatInput, placeholder, placeholderInserted);
+    } finally {
+      this.activeUploads.delete(uploadId);
+      this._syncUploadProgress();
     }
   }
 }

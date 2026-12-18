@@ -223,6 +223,7 @@ class ReplyView {
     this.selected.set(msg.replyKey || msg.timestamp, msg.version || 0);
 
     // 插入到当前光标位置
+    this.ui.composer?.history?.snapshotSelection();
     const start = input.selectionStart || 0;
     const end = input.selectionEnd || start;
     const current = input.value;

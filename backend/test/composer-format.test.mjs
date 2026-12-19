@@ -421,7 +421,7 @@ test('text tools insert into the draft and round-trip through the message render
     assert.equal(await viewer.locator('button').first().evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Shift+Tab');
     assert.equal(await viewer.locator('button').last().evaluate(el => el === document.activeElement), true);
-    await viewer.getByRole('button', { name: '放大', exact: true }).press('Space');
+    await viewer.getByRole('button', { name: '放大', exact: true }).press('Enter');
     assert.ok(await page.evaluate(() => sekaiImageViewer.scale > 1));
     await page.keyboard.press('Escape');
     assert.equal(await image.evaluate(el => el === document.activeElement), true);

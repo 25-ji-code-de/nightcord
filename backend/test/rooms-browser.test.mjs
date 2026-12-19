@@ -312,6 +312,9 @@ test('managed rooms: create, join, send, replies, invitations, removal, mobile a
   await quoted.filter({ hasText: '原消息已撤回' }).waitFor();
   assert.doesNotMatch(await bob.locator('#messages').textContent(), /只有房间成员可见/);
   await clearLimits();
+  // A recalled message is still in the history; the third send gets a fresh sequence,
+  // but must respect the member's 750ms send cooldown before it is accepted.
+  await alice.waitForTimeout(800);
   await alice.locator('#messageInput').fill('只有房间成员可见');
   await alice.locator('#messageInput').press('Enter');
   await bob.locator('#messages .message[data-seq="3"]').waitFor();

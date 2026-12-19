@@ -78,7 +78,7 @@
       delete root.dataset.iosKeyboard;
       return;
     }
-    if (windowResizePending && !keyboardOpen) {
+    if (windowResizePending && !keyboardOpen && !viewport?.offsetTop) {
       restingHeight = height;
       windowResizePending = false;
     } else if (keyboardJustClosed && viewport && !viewport.offsetTop) restingHeight = height;

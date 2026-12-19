@@ -79,6 +79,9 @@ class MessagePolicy {
     for (const key of ['version', 'recalled', 'unverified', 'editedAt', 'replyVersion', 'replyVersions', 'questionId', 'questionAt', 'isNako', 'isRoleplay']) {
       if (data?.[key] || key === 'replyVersion' && data?.replyVersion === 0) result[key] = data[key];
     }
+    if (Array.isArray(data?.reactions) && data.reactions.length && !data.recalled && !data.unverified) {
+      result.reactions = data.reactions;
+    }
     return result;
   }
   static segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });

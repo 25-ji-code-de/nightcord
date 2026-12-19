@@ -362,3 +362,51 @@ test('old D1 acknowledgement cannot erase a newer publication queued during deli
   await room.testRelease(); assert.equal((await rename).status,200); assert.equal((await hide).status,200);
   assert.equal((await f.api(null,'rooms')).data.rooms.length,0); assert.equal((await storage.exec('SELECT * FROM outbox')).length,0);
 });
+
+test('managed room reactions enforce single emoji per user, broadcast live, sync via reactionCursor and clear on recall', async t => {
+  const f = await fixture(t), id = await f.create(), room = f.room(id);
+  await room.handle(profiles.bob, 'join', {});
+  const a = await f.connect(id, 'alice'), b = await f.connect(id, 'bob');
+  const sent = await a.command('send', { clientMessageId: crypto.randomUUID(), text: '用户房测试' });
+  const seq = sent.message.seq;
+  await until(() => b.frames.find(frame => frame.type === 'message' && frame.message.seq === seq));
+
+  // Alice adds ㊗️, Bob sees broadcast
+  const r1 = await a.command('reaction', { target: seq, emoji: 'japanese_congratulations_button' });
+  assert.equal(r1.active, true);
+  assert.equal(r1.reactions[0].emoji, 'japanese_congratulations_button');
+  const seen = await until(() => b.frames.find(frame => frame.type === 'message:reaction' && frame.target === seq));
+  assert.equal(seen.reactions[0].users[0].name, 'Shared name');
+
+  // Bob also adds ㊗️ -> count 2
+  const r2 = await b.command('reaction', { target: seq, emoji: 'japanese_congratulations_button' });
+  assert.equal(r2.reactions[0].count, 2);
+  const cursorBeforeSwitch = r2.reactionCursor;
+
+  // Alice switches to +1 -> single emoji per user enforced
+  await delay(100);
+  const r3 = await a.command('reaction', { target: seq, emoji: '+1' });
+  assert.deepEqual(r3.reactions.map(g => [g.emoji, g.count]), [['japanese_congratulations_button', 1], ['+1', 1]]);
+
+  // History incremental sync with reactionsAfter returns the latest state
+  await delay(110);
+  const synced = await b.command('history', { afterSeq: seq, reactionsAfter: cursorBeforeSwitch });
+  assert.equal(synced.reactionUpdates.length, 1);
+  assert.equal(synced.reactionUpdates[0].target, seq);
+  assert.deepEqual(synced.reactionUpdates[0].reactions.map(g => [g.emoji, g.count]), [['japanese_congratulations_button', 1], ['+1', 1]]);
+
+  // Recalling clears reactions and rejects new ones
+  await delay(100);
+  const rec = await a.command('revision', { target: seq, action: 'recall', version: 0, operationId: crypto.randomUUID() });
+  assert.equal(rec.current.recalled, true);
+  await delay(100);
+  assert.equal((await b.command('reaction', { target: seq, emoji: '+1' })).code, 'message_recalled');
+
+  // Archived room rejects reactions
+  await delay(800);
+  const sent2 = await a.command('send', { clientMessageId: crypto.randomUUID(), text: '归档前' });
+  assert.equal(sent2.type, 'ack', JSON.stringify(sent2));
+  await room.handle(profiles.alice, 'archive', {});
+  await delay(100);
+  assert.equal((await a.command('reaction', { target: sent2.message.seq, emoji: '+1' })).code, 'room_archived');
+});

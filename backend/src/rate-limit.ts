@@ -14,6 +14,7 @@ export const RATE_POLICIES = {
   'guest-message': [[10000, 2], [60000, 6], [3600000, 120]],
   'guest-ip-message': [[10000, 4], [60000, 12], [3600000, 240]],
   'guest-frame': [[10000, 20]],
+  reaction: [[10000, 20], [60000, 60]],
 } as const;
 export type RatePolicy = keyof typeof RATE_POLICIES;
 export type RateDecision = { allowed: boolean; retryAfter: number };

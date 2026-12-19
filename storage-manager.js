@@ -157,7 +157,8 @@ class StorageManager {
         for (const msg of msgs) {
           const old = merged.get(msg.timestamp) || known.get(msg.timestamp);
           const confirmed = old?.unverified && verified?.has(msg.timestamp) && !msg.unverified && (msg.version || 0) >= (old.version || 0);
-          merged.set(msg.timestamp, old && !confirmed && !MessagePolicy.newer(old, msg) ? old : msg);
+          const chosen = old && !confirmed && !MessagePolicy.newer(old, msg) ? old : msg;
+          merged.set(msg.timestamp, chosen);
         }
         msgs = [...merged.values()].slice(-2000);
       }
@@ -174,6 +175,24 @@ class StorageManager {
         }
       }
     }
+  }
+
+  updateReactions(room, updates) {
+    if (!room || !updates?.size) return;
+    try {
+      this.flushMessages(room);
+      const stored = JSON.parse(localStorage.getItem(this.storageKeyMessages(room)) || '[]');
+      if (!Array.isArray(stored) || !stored.length) return;
+      let changed = false;
+      for (const msg of stored) {
+        if (!msg || msg.recalled || msg.unverified || !updates.has(msg.timestamp)) continue;
+        const next = updates.get(msg.timestamp);
+        if (Array.isArray(next) && next.length) msg.reactions = next;
+        else delete msg.reactions;
+        changed = true;
+      }
+      if (changed) localStorage.setItem(this.storageKeyMessages(room), JSON.stringify(stored));
+    } catch (e) { /* Ignore storage errors for reaction cache updates. */ }
   }
 
   getLastMsgTimestamp(room) {

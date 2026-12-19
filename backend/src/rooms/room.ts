@@ -5,7 +5,8 @@ import type { Profile } from '../identity';
 import { authenticate, available, fail, hash, identifier, object, reply, settings, summary, visibilityAllowed, type State, type Visibility } from './protocol';
 import { RoomStore } from './schema';
 import { manage, memberPage, requireMember } from './membership';
-import { history, revision, send } from './messages';
+import { history, react, revision, send } from './messages';
+import { consumeRate } from '../rate-limit';
 import { RoomDelivery, type Session } from './delivery';
 import type { Creation } from './directory';
 import { RoomPush, pushDeviceKey, type RoomPushPreferences } from '../room-push';
@@ -196,6 +197,16 @@ export class ManagedRoom extends DurableObject<ChatEnv> {
         return value;
       }
       if (!this.store.visibilityAllowed(s.user.id)) return fail('visibility_confirmation_required', 409);
+      if (input.type === 'reaction') {
+        const now = Date.now();
+        if (s.reactionAt && s.reactionAt > now - 80) return fail('rate_limited', 429);
+        const rate = consumeRate('reaction', s.reactionEvents || [], now);
+        if (!rate.allowed) return fail('rate_limited', 429);
+        s.reactionAt = now; s.reactionEvents = rate.events; ws.serializeAttachment(s);
+        const value = react(this.store, this.env, s.user, input);
+        this.broadcast({ type: 'message:reaction', target: value.target, reactions: value.reactions, reactionCursor: value.reactionCursor });
+        return { type: 'reaction', ...value };
+      }
       if (input.type === 'revision') {
         if (s.readAt && s.readAt > Date.now() - 80) return fail('rate_limited', 429);
         s.readAt = Date.now(); ws.serializeAttachment(s);

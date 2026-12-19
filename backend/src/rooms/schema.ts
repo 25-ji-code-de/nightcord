@@ -3,16 +3,18 @@ import { visibilityAllowed, type Member, type State, type Visibility } from './p
 import type { Profile } from '../identity';
 import { ChatModeration } from '../messaging/moderation';
 import { initRevisions } from '../messaging/revisions';
+import { initReactions } from '../messaging/reactions';
 export class RoomStore {
   private contentModeration?: ChatModeration;
   constructor(public storage: DurableObjectStorage) {
-    if (this.exists()) { this.contentModeration = new ChatModeration(this.sql); initRevisions(this.sql); }
+    if (this.exists()) { this.contentModeration = new ChatModeration(this.sql); initRevisions(this.sql); initReactions(this.sql); }
   }
   get moderation() { return this.contentModeration ||= new ChatModeration(this.sql); }
   get sql() { return this.storage.sql; }
   exists() { return !!this.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='room_meta'").toArray().length; }
   initialize() {
     initRevisions(this.sql);
+    initReactions(this.sql);
     this.initializeVisibility();
     this.contentModeration = new ChatModeration(this.sql);
     this.sql.exec('CREATE TABLE IF NOT EXISTS room_meta (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)');

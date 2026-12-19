@@ -14,6 +14,14 @@ class ManagedChatView {
     this.policy = view.element('section', 'managed-chat-policy'); this.policy.hidden = true;
     this.policy.setAttribute('aria-label', '确认房间显示规则');
     (this.ui.readingPosition?.anchor || this.ui.elements.chatlog).before(this.policy);
+    this.ui.eventBus.on('rooms:reaction', ({ roomId, target, reactions }) => {
+      if (this.ui.managedChat !== this || roomId !== this.manager.room?.id) return;
+      const msg = this.ui.messages.find(m => m.seq === target);
+      if (!msg || msg.recalled) return;
+      if (Array.isArray(reactions) && reactions.length) msg.reactions = reactions;
+      else delete msg.reactions;
+      this.ui.messageReactions?.syncMessage(msg);
+    });
   }
   activate(id) {
     const ui = this.ui;
@@ -138,7 +146,7 @@ class ManagedChatView {
     }
     const messages = m.ready && m.role ? [...m.messages.values()].sort((a, b) => a.seq - b.seq) : [];
     const pending = m.ready && m.role ? [...m.pending.values()] : [];
-    const signature = JSON.stringify([messages, pending]);
+    const signature = JSON.stringify([messages.map(({ reactions, ...rest }) => rest), pending]);
     if (signature !== this.signature) {
       for (const item of messages) {
         if (!item.version) continue;

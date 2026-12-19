@@ -801,3 +801,104 @@ test('group-repeat metadata starts at eight messages from four identities', { sk
     assert.equal(entry.repeated === true, i === 7);
   }
 });
+
+test('public room reactions enforce single emoji per user, block guests, show hidden nicknames, and sync snapshots', { skip: !!process.env.CHAT_BASE_URL, timeout: 30000 }, async () => {
+  const room = 'reactions-public', auth = { accessToken: 'local-test-token', revisions: true, reactions: true, history: true };
+  const alice = await connect(room, '', auth, { ip: 'react-alice' });
+  const guest = await connect(room, 'Visitor', { name: 'Visitor', reactions: true }, { ip: 'react-guest' });
+
+  alice.send({ message: '恭喜过关！' });
+  const msg = await guest.waitFor(row => row.message === '恭喜过关！');
+
+  // Guest cannot react
+  const guestReq = crypto.randomUUID();
+  guest.send({ type: 'room:reaction', requestId: guestReq, target: msg.timestamp, emoji: 'japanese_congratulations_button' });
+  const guestDenied = await guest.waitFor(row => row.requestId === guestReq);
+  assert.equal(guestDenied.code, 'login_required');
+
+  // Set alice to hidden: reactions must still display her nickname normally
+  const visReq = crypto.randomUUID();
+  alice.send({ type: 'room:visibility', requestId: visReq, visibility: 'hidden' });
+  await alice.waitFor(row => row.type === 'room:visibility' && row.requestId === visReq);
+
+  // Invalid emoji is rejected
+  const badReq = crypto.randomUUID();
+  alice.send({ type: 'room:reaction', requestId: badReq, target: msg.timestamp, emoji: 'not_a_real_emoji' });
+  assert.equal((await alice.waitFor(row => row.requestId === badReq)).code, 'invalid_emoji');
+
+  // Add ㊗️ reaction
+  await delay(100);
+  const addReq = crypto.randomUUID();
+  alice.send({ type: 'room:reaction', requestId: addReq, target: msg.timestamp, emoji: 'japanese_congratulations_button' });
+  const added = await alice.waitFor(row => row.requestId === addReq);
+  assert.equal(added.active, true);
+  assert.equal(added.emoji, 'japanese_congratulations_button');
+  assert.equal(added.reactions.length, 1);
+  assert.equal(added.reactions[0].count, 1);
+  assert.equal(added.reactions[0].users[0].name, 'Shared name');
+
+  // Guest receives live reaction broadcast
+  const guestSeen = await guest.waitFor(row => row.type === 'room:reaction' && !row.requestId && row.target === msg.timestamp);
+  assert.equal(guestSeen.reactions[0].emoji, 'japanese_congratulations_button');
+  assert.equal(guestSeen.reactions[0].users[0].name, 'Shared name');
+
+  // Switching to a different emoji replaces the previous one (max 1 per user per message)
+  await delay(100);
+  const switchReq = crypto.randomUUID();
+  alice.send({ type: 'room:reaction', requestId: switchReq, target: msg.timestamp, emoji: '+1' });
+  const switched = await alice.waitFor(row => row.requestId === switchReq);
+  assert.equal(switched.active, true);
+  assert.deepEqual(switched.reactions.map(r => r.emoji), ['+1']);
+  assert.equal(switched.reactions[0].count, 1);
+
+  // Reconnecting client gets reactions both in history and snapshot
+  const peer = await connect(room, '', auth, { ip: 'react-peer' });
+  const historyRow = peer.messages.find(row => row.type === 'room:history').messages.find(m => m.timestamp === msg.timestamp);
+  assert.deepEqual(historyRow.reactions.map(r => r.emoji), ['+1']);
+  const snap = peer.messages.find(row => row.type === 'room:reactions');
+  assert.equal(snap.snapshot, true);
+  assert.deepEqual(snap.reactions[msg.timestamp].map(r => r.emoji), ['+1']);
+
+  // Clicking the same emoji toggles it off
+  await delay(100);
+  const offReq = crypto.randomUUID();
+  alice.send({ type: 'room:reaction', requestId: offReq, target: msg.timestamp, emoji: '+1' });
+  const removed = await alice.waitFor(row => row.requestId === offReq);
+  assert.equal(removed.active, false);
+  assert.deepEqual(removed.reactions, []);
+
+  // Re-add then recall message: reactions must be cleared and further reactions rejected
+  await delay(100);
+  const reAddReq = crypto.randomUUID();
+  alice.send({ type: 'room:reaction', requestId: reAddReq, target: msg.timestamp, emoji: 'japanese_congratulations_button' });
+  await alice.waitFor(row => row.requestId === reAddReq);
+  const recalled = await revision(alice, msg.timestamp, 'recall');
+  assert.equal(recalled.current.recalled, true);
+  await delay(100);
+  const afterRecall = crypto.randomUUID();
+  alice.send({ type: 'room:reaction', requestId: afterRecall, target: msg.timestamp, emoji: 'japanese_congratulations_button' });
+  assert.equal((await alice.waitFor(row => row.requestId === afterRecall)).code, 'message_recalled');
+
+  const afterPeer = await connect(room, '', auth, { ip: 'react-after-recall' });
+  const afterSnap = afterPeer.messages.find(row => row.type === 'room:reactions');
+  assert.equal(afterSnap.reactions[msg.timestamp], undefined);
+});
+
+test('an unrecognized frame type is rejected clearly instead of falling through to the message-length check', { skip: !!process.env.CHAT_BASE_URL, timeout: 30000 }, async () => {
+  const room = 'reactions-type-guard', auth = { accessToken: 'local-test-token', revisions: true, reactions: true, history: true };
+  const alice = await connect(room, '', auth, { ip: 'react-type-guard' });
+  alice.send({ message: '哈喽' });
+  const msg = await alice.waitFor(row => row.message === '哈喽');
+
+  // The connection stays marked busy until the previous send's async bookkeeping (e.g. push
+  // scheduling) finishes in its `finally`; wait it out so this frame isn't rejected as
+  // "Please wait for the previous action" instead of exercising the type guard.
+  await delay(100);
+  const before = alice.messages.length;
+  // 'reaction' (no 'room:' prefix) is the managed-room frame type; sending it to a public room
+  // must not be swallowed by the generic chat-message validation.
+  alice.send({ type: 'reaction', requestId: crypto.randomUUID(), target: msg.timestamp, emoji: '+1' });
+  const result = await alice.waitFor(row => alice.messages.indexOf(row) >= before);
+  assert.equal(result.code, 'invalid_frame');
+  assert.notEqual(result.error, 'Message must be a string of at most 256 characters.');
+});

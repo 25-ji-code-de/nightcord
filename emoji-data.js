@@ -2400,8 +2400,10 @@
 };
 
   for (const shortcodes of Object.values(categories)) Object.freeze(shortcodes);
-  global.NightcordEmojiData = Object.freeze({
+  const data = Object.freeze({
     baseUrl: 'https://emojis.nightcord.de5.net',
     categories: Object.freeze(categories)
   });
-})(window);
+  global.NightcordEmojiData = data;
+  if (typeof module !== 'undefined' && module.exports) module.exports = { NightcordEmojiData: data };
+})(typeof window !== 'undefined' ? window : globalThis);

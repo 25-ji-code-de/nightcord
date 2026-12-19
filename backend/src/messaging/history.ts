@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+import { reactionsByTargets } from './reactions';
 type Row = { id: number; name: string; message: string; timestamp: number; profile: string; meta: string };
 export const HISTORY_PAGE_SIZE = 100;
 
@@ -13,8 +14,16 @@ export function chatHistory(sql: SqlStorage, after?: number, before?: number) {
   ).toArray();
   const page = rows.slice(0, HISTORY_PAGE_SIZE);
   if (!forward) page.reverse();
+  const reactions = reactionsByTargets(sql, page.map(row => row.timestamp));
   return {
-    messages: page.map(row => ({ name: row.name, message: row.message, timestamp: row.timestamp, user: { isMobile: false, ...JSON.parse(row.profile) }, ...JSON.parse(row.meta) })),
+    messages: page.map(row => {
+      const list = reactions.get(row.timestamp);
+      return {
+        name: row.name, message: row.message, timestamp: row.timestamp,
+        user: { isMobile: false, ...JSON.parse(row.profile) }, ...JSON.parse(row.meta),
+        ...(list ? { reactions: list } : {}),
+      };
+    }),
     more: rows.length > HISTORY_PAGE_SIZE,
     oldestTimestamp: first?.timestamp || 0,
     latestTimestamp: latest?.timestamp || 0,

@@ -52,6 +52,7 @@ async function fixture(t, n = 350) {
         fetch: (url, options) => fetch(String(url).replace('https://chat.nightcord.de5.net', apiBase), options) });
       manager.wsManager.protocol.url = room => `${wsBase}/api/room/${room}/websocket`;
       ui.messageActions = new MessageActions(ui, manager);
+      ui.messageReactions = new MessageReactions(ui, manager);
       bus.on('room:history-load', () => void manager.loadOlderHistory());
       bus.on('room:history-retry', () => void (manager.historySyncing ? manager.syncHistory() : manager.loadOlderHistory()));
       ui.setupChatRoom(text => manager.sendMessage(text), () => {});
@@ -348,4 +349,87 @@ test('Pass readers page without jumping, catch up after disconnect and reload, a
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.screenshot({ path: resolve(process.env.NIGHTCORD_SCREENSHOT_DIR, 'public-history-desktop.png') });
   }
+});
+
+test('reactions default ㊗️ and distorted_face in frequent emojis, let recents displace them, switch single reaction per user, show reactors and stay read-only for guests', { timeout: 45000 }, async t => {
+  const { page, load, settled } = await fixture(t, 0);
+  page.setDefaultTimeout(6000);
+  await load();
+  await page.evaluate(() => manager.sendMessage('祝贺消息'));
+  const row = page.locator('#messages .message').filter({ hasText: '祝贺消息' }).last();
+  await row.waitFor();
+  await row.hover();
+
+  // Open picker from floating reaction button; ㊗️ and distorted_face must be the first quick & frequent emojis
+  await row.locator('.message-react-btn').click();
+  const picker = page.locator('dialog.reaction-picker-dialog[open]');
+  await picker.waitFor();
+  assert.equal(await picker.locator('.reaction-quick-row .reaction-quick-btn').nth(0).getAttribute('data-emoji'), 'japanese_congratulations_button');
+  assert.equal(await picker.locator('.reaction-quick-row .reaction-quick-btn').nth(1).getAttribute('data-emoji'), 'distorted_face');
+  assert.equal(await picker.locator('.reaction-picker-grid .reaction-grid-btn').nth(0).getAttribute('data-emoji'), 'japanese_congratulations_button');
+  assert.equal(await picker.locator('.reaction-picker-grid .reaction-grid-btn').nth(1).getAttribute('data-emoji'), 'distorted_face');
+
+  // Click ㊗️ -> chip renders with count 1 and active state
+  await picker.locator('.reaction-quick-row .reaction-quick-btn').first().click();
+  const congratsChip = row.locator('.reaction-chip[data-emoji="japanese_congratulations_button"]');
+  await congratsChip.waitFor();
+  assert.equal(await congratsChip.getAttribute('aria-pressed'), 'true');
+  assert.equal(await congratsChip.locator('.reaction-count').innerText(), '1');
+
+  // Open reactor details dialog and verify reactor name is shown
+  await row.locator('.reaction-who-btn').click();
+  const details = page.locator('dialog.reaction-details-dialog[open]');
+  await details.waitFor();
+  assert.match(await details.locator('.reaction-details-list').innerText(), /Shared name/);
+  await details.getByRole('button', { name: '关闭' }).click();
+
+  // Switch to another emoji from More menu quick bar -> replaces ㊗️ (max 1 per user per message)
+  await row.hover();
+  await row.locator('.revision-more').click();
+  const menu = page.locator('dialog.revision-menu[open]');
+  await menu.waitFor();
+  await menu.locator('.reaction-menu-bar .reaction-quick-btn').nth(1).click();
+  await page.waitForFunction(() => !document.querySelector('.reaction-chip[data-emoji="japanese_congratulations_button"]')
+    && document.querySelectorAll('#messages .reaction-chip[data-emoji]').length === 1);
+  const switchedEmoji = await row.locator('.reaction-chip[data-emoji]').first().getAttribute('data-emoji');
+  assert.equal(switchedEmoji, 'distorted_face');
+
+  // Recent reaction moves to the front of frequent emojis (not permanently pinned behind defaults)
+  await row.hover();
+  await row.locator('.message-react-btn').click();
+  const pickerAfter = page.locator('dialog.reaction-picker-dialog[open]');
+  await pickerAfter.waitFor();
+  assert.equal(await pickerAfter.locator('.reaction-quick-row .reaction-quick-btn').nth(0).getAttribute('data-emoji'), 'distorted_face');
+  assert.equal(await pickerAfter.locator('.reaction-quick-row .reaction-quick-btn').nth(1).getAttribute('data-emoji'), 'japanese_congratulations_button');
+  await pickerAfter.getByRole('button', { name: '关闭' }).click();
+
+  // Reload as authenticated user -> reaction persists
+  await page.evaluate(() => manager.leave());
+  await load(true, true);
+  const reloadedRow = page.locator('#messages .message').filter({ hasText: '祝贺消息' }).last();
+  await reloadedRow.locator(`.reaction-chip[data-emoji="${switchedEmoji}"]`).waitFor();
+
+  // Load as guest -> sees reaction chip, has NO react/add buttons, clicking chip opens details dialog
+  await page.evaluate(() => manager.leave());
+  await load(false, false);
+  const guestRow = page.locator('#messages .message').filter({ hasText: '祝贺消息' }).last();
+  const guestChip = guestRow.locator(`.reaction-chip[data-emoji="${switchedEmoji}"]`);
+  await guestChip.waitFor();
+  assert.equal(await guestRow.locator('.message-react-btn').count(), 0);
+  assert.equal(await guestRow.locator('.reaction-add-btn').count(), 0);
+  await guestChip.click();
+  const guestDetails = page.locator('dialog.reaction-details-dialog[open]');
+  await guestDetails.waitFor();
+  assert.match(await guestDetails.locator('.reaction-details-list').innerText(), /Shared name/);
+  await guestDetails.getByRole('button', { name: '关闭' }).click();
+
+  // Back as authenticated user -> clicking active chip toggles it off cleanly
+  await page.evaluate(() => manager.leave());
+  await load(true, false);
+  const finalRow = page.locator('#messages .message').filter({ hasText: '祝贺消息' }).last();
+  const activeChip = finalRow.locator(`.reaction-chip[data-emoji="${switchedEmoji}"]`);
+  await activeChip.waitFor();
+  await activeChip.click();
+  await page.waitForFunction(() => document.querySelectorAll('#messages .message-reactions').length === 0);
+  await settled();
 });

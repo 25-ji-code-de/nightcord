@@ -63,6 +63,7 @@ class NightcordManager {
     this.historyBefore = undefined;
     this.historyBuffer = new Map();
     this.recentChanges = new Map();
+    this.recentReactions = new Map();
     this.loadHistoryCursor = config.loadHistoryCursor;
     
     const createTransport = config.createTransport || (options => new WebSocketManager({
@@ -152,6 +153,7 @@ class NightcordManager {
     this.historyBefore = undefined;
     this.historyBuffer.clear();
     this.recentChanges.clear();
+    this.recentReactions.clear();
     this.publishHistory({ available: false, moreBefore: false, truncated: false });
     this.wroteWelcomeMessages = false;
     this.roster.clear();
@@ -233,6 +235,18 @@ class NightcordManager {
     });
   }
 
+  react(target, emoji) {
+    this.reactionRequests ||= new Map();
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.reactionRequests.delete(requestId); reject(new Error('回应操作超时，请重试。')); }, 12000);
+      this.reactionRequests.set(requestId, { resolve, reject, timer });
+      if (!this.wsManager.send({ type: 'room:reaction', requestId, target, emoji })) {
+        clearTimeout(timer); this.reactionRequests.delete(requestId); reject(new Error('连接恢复后再试。'));
+      }
+    });
+  }
+
   /**
    * 处理连接打开事件
    * @private
@@ -288,6 +302,35 @@ class NightcordManager {
    * @fires message:received
    */
   handleMessage(data) {
+    if (data.type === 'room:reaction') {
+      if (data.requestId) {
+        const task = this.reactionRequests?.get(data.requestId);
+        if (task) {
+          clearTimeout(task.timer); this.reactionRequests.delete(data.requestId);
+          if (data.code) { task.reject(Object.assign(new Error(data.code), { code: data.code })); return; }
+          task.resolve(data);
+        }
+      }
+      if (Number.isSafeInteger(data.target) && Array.isArray(data.reactions)) {
+        this.recentReactions.delete(data.target);
+        this.recentReactions.set(data.target, data.reactions);
+        if (this.recentReactions.size > 2000) this.recentReactions.delete(this.recentReactions.keys().next().value);
+        this.eventBus.emit('room:reaction', { roomname: this.roomname, target: data.target, reactions: data.reactions });
+      }
+      return;
+    }
+    if (data.type === 'room:reactions') {
+      const map = data.reactions && typeof data.reactions === 'object' ? data.reactions : {};
+      for (const [key, list] of Object.entries(map)) {
+        const target = Number(key);
+        if (!Number.isSafeInteger(target) || !Array.isArray(list)) continue;
+        this.recentReactions.delete(target);
+        this.recentReactions.set(target, list);
+        if (this.recentReactions.size > 2000) this.recentReactions.delete(this.recentReactions.keys().next().value);
+      }
+      this.eventBus.emit('room:reactions', { roomname: this.roomname, snapshot: !!data.snapshot, oldest: data.oldest || 0, reactions: map });
+      return;
+    }
     if (data.type === 'room:revision') {
       const task = this.revisions?.get(data.requestId);
       if (!task) return;
@@ -422,10 +465,14 @@ class NightcordManager {
     }
     const forwarded = isNakoMessage || isRoleplayMessage;
 
+    const reactions = this.recentReactions.has(data.timestamp)
+      ? this.recentReactions.get(data.timestamp)
+      : data.reactions;
     return {
       name: senderName,
       ...Object.fromEntries(['version','editedAt','recalled','unverified','questionId','questionAt','replyVersion','replyVersions','clientMessageId']
         .filter(key => data[key] !== undefined).map(key => [key, data[key]])),
+      ...(Array.isArray(reactions) && reactions.length && !data.recalled && !data.unverified ? { reactions } : {}),
       message: data.recalled ? '' : message,
       timestamp: data.timestamp,
       user: forwarded ? null : data.user,
@@ -443,6 +490,8 @@ class NightcordManager {
   cancelHistory() {
     this.revisions?.forEach(task => { clearTimeout(task.timer); task.reject(new Error('正在确认结果，请重新连接后核对。')); });
     this.revisions?.clear();
+    this.reactionRequests?.forEach(task => { clearTimeout(task.timer); task.reject(new Error('连接已变更，请重试。')); });
+    this.reactionRequests?.clear();
     this.historyGeneration = (this.historyGeneration || 0) + 1;
     if (this.historyRequest) clearTimeout(this.historyRequest.timer);
     this.historyRequest?.reject(new Error('连接已变更。'));

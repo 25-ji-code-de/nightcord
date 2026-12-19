@@ -39,6 +39,7 @@ class MessageActions {
       music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
       reply: 'M9 17 4 12 9 7M20 18v-2a4 4 0 0 0-4-4H4',
       role: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+      reactions: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01',
       close: 'M18 6 6 18M6 6l12 12'
     };
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -166,8 +167,13 @@ class MessageActions {
     const menu = this.dialog(ctx, `${this.author(ctx)} · ${this.shortTime(ctx.msg.timestamp)}`, trigger, 'revision-menu');
     const add = (name, icon, run) => menu.append(this.button(name, () => { menu.close(); run(); }, 'revision-option ' + icon, icon));
     const { edit, recall } = this.allowed(ctx);
+    if (!ctx.dm) {
+      const bar = this.ui.messageReactions?.createMenuQuickBar(ctx.msg, () => menu.close());
+      if (bar) menu.append(bar);
+    }
     add('复制消息', 'copy', () => this.copy(ctx, false));
     add('复制消息源代码', 'code', () => this.copy(ctx, true));
+    if (!ctx.dm && ctx.msg.reactions?.length) add('查看回应', 'reactions', () => this.ui.messageReactions?.openDetails(ctx.msg, trigger));
     if (edit) add('编辑消息', 'pencil', () => this.edit(ctx));
     if (ctx.version) add('查看编辑历史', 'history', () => this.history(ctx, trigger));
     if (recall) add(ctx.msg.questionId ? '撤回这组问答' : '撤回消息', 'recall', () => this.recall(ctx, trigger));
@@ -375,6 +381,7 @@ class MessageActions {
       this.ui.alerts?.revised(msg);
       if (this.ui.sidebarFeatures?.messageTools) this.ui.sidebarFeatures.messageTools.mentionsCache = null;
       if (gone) {
+        this.ui.messageReactions?.syncMessage(msg);
         const row = this.ui.messageIndex.get(msg.timestamp);
         row?.querySelectorAll('audio,video').forEach(media => { media.pause(); media.removeAttribute('src'); media.load(); });
         if (window.sekaiImageViewer?.messageTimestamp === msg.timestamp) window.sekaiImageViewer.close();

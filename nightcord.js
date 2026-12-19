@@ -62,6 +62,7 @@ class Nightcord {
     });
     this.ui = new UIManager(this.eventBus);
     this.ui.messageActions = new MessageActions(this.ui, this.chatRoom);
+    this.ui.messageReactions = new MessageReactions(this.ui, this.chatRoom);
     this.eventBus.on('room:history-load', () => void this.chatRoom.loadOlderHistory());
     this.eventBus.on('room:history-retry', () => void (this.chatRoom.historySyncing ? this.chatRoom.syncHistory() : this.chatRoom.loadOlderHistory()));
     this.roleplayView = new RoleplayView(this.ui, this.roleplay);

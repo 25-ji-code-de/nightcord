@@ -2,6 +2,7 @@
 import { MessagePolicy } from '../../../js/services/message-policy.js';
 import { fail, sequence } from './protocol';
 import { initRevisions, quoteVersions, revise, versions, type Metadata } from './revisions';
+import { clearReactions, pruneReactions } from './reactions';
 
 type Row = { timestamp: number; message: string; profile: string; name: string; meta: string };
 const wire = (row: Row) => ({ timestamp: row.timestamp, message: row.message, name: row.name,
@@ -49,6 +50,7 @@ export class PublicRevisions {
       if (updated.recalled) {
         const prefix = MessagePolicy.layout(member.message).prefix;
         if (prefix) updated.forwardedAs = prefix;
+        clearReactions(this.sql, member.timestamp);
       }
       member.message = text; member.meta = JSON.stringify(updated);
       this.sql.exec('UPDATE messages SET message=?,meta=? WHERE timestamp=?', text, member.meta, member.timestamp);
@@ -58,6 +60,7 @@ export class PublicRevisions {
   }
   prune(lastId: number) {
     if (lastId <= 0) return;
+    pruneReactions(this.sql, lastId);
     this.sql.exec('DELETE FROM message_versions WHERE target IN (SELECT timestamp FROM messages WHERE id<=?)', lastId);
     this.sql.exec('DELETE FROM messages WHERE id<=?', lastId);
     // Keep non-content receipts independently of public history. Remember the

@@ -27,10 +27,19 @@ class PublicChatHistory {
     ui.eventBus.on('room:changes', page => {
       if (!ui.managedChat && page.roomname === ui.currentRoom) this.apply(page);
     });
+    ui.eventBus.on('room:reaction', ({ roomname, target, reactions }) => {
+      if (!ui.managedChat && roomname === ui.currentRoom) this.applyReactions(new Map([[target, reactions]]));
+    });
+    ui.eventBus.on('room:reactions', ({ roomname, snapshot, oldest, reactions }) => {
+      if (!ui.managedChat && roomname === ui.currentRoom) this.applyReactionSnapshot(reactions, snapshot ? oldest : 0);
+    });
     window.addEventListener('storage', event => {
       if (ui.managedChat || !ui.currentRoom || event.key !== ui.storage?.storageKeyMessages(ui.currentRoom)) return;
-      const changes = ui.storage.loadMessages(ui.currentRoom).filter(m => m.recalled || m.version || m.unverified);
+      const saved = ui.storage.loadMessages(ui.currentRoom);
+      const changes = saved.filter(m => m.recalled || m.version || m.unverified);
       this.apply({ changes }, true);
+      const reactions = new Map(saved.filter(m => !m.recalled && !m.unverified).map(m => [m.timestamp, m.reactions || []]));
+      if (reactions.size) this.applyReactions(reactions, false);
     });
     for (const event of ['room:changed', 'session:unavailable', 'room:left']) ui.eventBus.on(event, () => {
       this.state = {}; this.restore = null; this.armed = false; this.oldest = 0; this.render();
@@ -84,6 +93,7 @@ class PublicChatHistory {
       if (!data || !reverified && !MessagePolicy.newer(msg, data)) continue;
       if (data.unverified && msg.timestamp + MessagePolicy.EDIT_MS <= verified) continue;
       Object.assign(msg, MessagePolicy.metadata(data), { text: data.recalled || data.unverified ? '' : data.message ?? data.text });
+      if (data.recalled || data.unverified) delete msg.reactions;
       if (!data.unverified) delete msg.unverified;
       changed.push(msg);
     }
@@ -102,6 +112,35 @@ class PublicChatHistory {
       this.capture(); ui.renderMessages(); ui.sidebarFeatures?.scheduleRefresh();
     }
     if (verifiedAt > verified) try { localStorage.setItem('nightcord-verified:' + room, String(verifiedAt)); } catch {}
+  }
+  applyReactions(updates, persist = true) {
+    const ui = this.ui, room = ui.currentRoom;
+    const touched = new Map();
+    for (const [target, list] of updates) {
+      const msg = ui.messages.find(m => !m.localNakoMessageId && m.user !== '系统' && m.timestamp === target);
+      if (!msg || msg.recalled || msg.unverified) continue;
+      const next = Array.isArray(list) && list.length ? list : undefined;
+      if (JSON.stringify(msg.reactions || []) === JSON.stringify(next || [])) continue;
+      if (next) msg.reactions = next;
+      else delete msg.reactions;
+      touched.set(target, next || []);
+      ui.messageReactions?.syncMessage(msg);
+    }
+    if (persist && touched.size && ui.storage?.updateReactions) ui.storage.updateReactions(room, touched);
+  }
+  applyReactionSnapshot(map, oldest = 0) {
+    const updates = new Map();
+    for (const [key, list] of Object.entries(map || {})) {
+      const target = Number(key);
+      if (Number.isSafeInteger(target) && Array.isArray(list)) updates.set(target, list);
+    }
+    if (oldest > 0) {
+      for (const msg of this.ui.messages) {
+        if (msg.localNakoMessageId || msg.user === '系统' || msg.recalled || msg.unverified) continue;
+        if (msg.timestamp >= oldest && msg.reactions?.length && !updates.has(msg.timestamp)) updates.set(msg.timestamp, []);
+      }
+    }
+    this.applyReactions(updates, true);
   }
   merge(rows, before = false) {
     const ui = this.ui;

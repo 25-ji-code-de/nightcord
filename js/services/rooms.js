@@ -56,7 +56,7 @@ class RoomManager {
   clearRoom() {
     this.resetVisibility(); this.memberRevision++;
     this.online = []; this.secret = null; this.roomGeneration++; this.room = null; this.role = null; this.messages.clear(); this.pending.clear(); this.members = [];
-    this.syncedSeq = 0; this.changeCursor = 0; this.loaded = false; this.ready = false; this.syncing = null;
+    this.syncedSeq = 0; this.changeCursor = 0; this.reactionCursor = 0; this.loaded = false; this.ready = false; this.syncing = null;
     for (const request of this.requests.values()) { clearTimeout(request.timer); request.reject(new Error('房间连接已关闭。')); }
     this.requests.clear();
   }
@@ -69,7 +69,9 @@ class RoomManager {
       owner_required: '此操作需要房主权限。', invite_limit: '有效邀请已达上限，请撤销旧邀请。',
       invalid_visibility_policy: '请选择有效的成员显示规则。', visibility_not_allowed: '房间规则不允许使用此显示状态。',
       visibility_confirmation_required: '房间显示规则已变更，请确认允许的状态后继续。',
-      invalid_visibility: '请选择有效的显示状态。', invalid_frame: '当前房间服务暂不支持此操作，请更新服务后重试。' })[code] || '操作未完成，请稍后重试。';
+      invalid_visibility: '请选择有效的显示状态。', invalid_frame: '当前房间服务暂不支持此操作，请更新服务后重试。',
+      invalid_emoji: '不支持的表情。', reaction_limit: '这条消息的表情回应已达上限。',
+      message_recalled: '消息已撤回。', history_unavailable: '原消息已不可用。' })[code] || '操作未完成，请稍后重试。';
   }
   async call(path, data, method = data === undefined ? 'GET' : 'POST', auth = true) {
     const gen = this.generation, token = auth ? await this.getAccessToken() : null;
@@ -134,8 +136,28 @@ class RoomManager {
     this.merge(data.messages);
     this.merge((data.changes || []).filter(message => this.messages.has(message.seq)));
     this.changeCursor = data.changeCursor || 0;
+    if (Array.isArray(data.reactionUpdates)) {
+      for (const item of data.reactionUpdates) {
+        const message = this.messages.get(item.target);
+        if (!message || message.recalled) continue;
+        if (Array.isArray(item.reactions) && item.reactions.length) message.reactions = item.reactions;
+        else delete message.reactions;
+        this.bus.emit('rooms:reaction', { roomId: this.room?.id, target: item.target, reactions: item.reactions || [] });
+      }
+    }
+    if (Number.isSafeInteger(data.reactionCursor)) this.reactionCursor = Math.max(this.reactionCursor || 0, data.reactionCursor);
   }
+  react(target, emoji) { return this.request('reaction', { target, emoji }); }
   receive(data) {
+    if ((data.type === 'message:reaction' || data.type === 'reaction') && Number.isSafeInteger(data.target) && Array.isArray(data.reactions)) {
+      const message = this.messages.get(data.target);
+      if (message && !message.recalled) {
+        if (data.reactions.length) message.reactions = data.reactions;
+        else delete message.reactions;
+      }
+      if (Number.isSafeInteger(data.reactionCursor)) this.reactionCursor = Math.max(this.reactionCursor || 0, data.reactionCursor);
+      this.bus.emit('rooms:reaction', { roomId: this.room?.id, target: data.target, reactions: data.reactions });
+    }
     if (data.current && (data.type === 'message:changed' || data.type === 'revision') && this.messages.has(data.current.seq)) this.merge([data.current]);
     const presenceChanged = data.online && JSON.stringify(data.online) !== JSON.stringify(this.online);
     if (data.online) this.online = data.online;
@@ -153,7 +175,7 @@ class RoomManager {
       if (data.messages) {
         const initial = !this.loaded;
         if (initial) { this.syncedSeq = data.messages.length ? data.messages[0].seq - 1 : 0; this.loaded = true; this.moreBefore = (data.messages[0]?.seq || 0) > 1; }
-        this.mergePage(data); if (!initial && (data.more || data.moreChanges)) void this.sync();
+        this.mergePage(data); if (!initial && (data.more || data.moreChanges || data.moreReactions)) void this.sync();
       }
     }
     if (data.type === 'room:visibility' && data.userId === this.user?.id && ['online', 'offline', 'hidden'].includes(data.visibility)) {
@@ -203,9 +225,9 @@ class RoomManager {
     this.syncing = (async () => {
       let more;
       do {
-        const data = await this.request('history', { afterSeq: this.syncedSeq, changesAfter: this.changeCursor || 0 });
+        const data = await this.request('history', { afterSeq: this.syncedSeq, changesAfter: this.changeCursor || 0, reactionsAfter: this.reactionCursor || 0 });
         if (gen !== this.roomGeneration) return;
-        this.mergePage(data); more = data.more || data.moreChanges; this.update();
+        this.mergePage(data); more = data.more || data.moreChanges || data.moreReactions; this.update();
         if (more) await new Promise(resolve => setTimeout(resolve, 120));
       } while (more);
     })().catch(error => { if (gen === this.roomGeneration) { this.status = error.message; this.update(); } })

@@ -14,8 +14,9 @@ import { dmRoute } from './dm/routes';
 import { socialRoute } from './social';
 import { pushRoute } from './push';
 import { RoomPush, pushDeviceKey, type RoomPushPreferences } from './room-push';
-import { fail, identifier, MessagingError, reply } from './messaging/protocol';
+import { fail, identifier, MessagingError, reply, sequence } from './messaging/protocol';
 import { PublicRevisions } from './messaging/public-revisions';
+import { initReactions, reactionsByTargets, reactionsSnapshot, toggleReaction, type ReactionGroup } from './messaging/reactions';
 import { consumeRate, type RateDecision, type RatePolicy } from './rate-limit';
 import { ChatModeration } from './messaging/moderation';
 import { chatHistory } from './messaging/history';
@@ -46,6 +47,8 @@ interface Session {
   guestDenials?: number;
   historyNextAt?: number;
   revisionNextAt?: number;
+  reactionNextAt?: number;
+  reactionEvents?: number[];
   guestHistoryStart?: number;
 }
 type StoredMessage = { name: string; message: string; timestamp: number; profile: string; meta: string };
@@ -175,6 +178,7 @@ export class ChatRoom extends DurableObject<ChatEnv> {
     ctx.storage.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS messages_receipt ON messages(json_extract(profile,'$.id'),client_id)");
     ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS messages_timestamp ON messages(timestamp)');
     this.revisions = new PublicRevisions(ctx.storage.sql);
+    initReactions(ctx.storage.sql);
     this.moderation = new ChatModeration(ctx.storage.sql);
     const hasMembers = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'room_members'").toArray().length;
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS room_members (id TEXT PRIMARY KEY, profile TEXT NOT NULL)');
@@ -229,6 +233,31 @@ export class ChatRoom extends DurableObject<ChatEnv> {
     try { data = JSON.parse(raw); } catch { return this.reject(ws, 'Invalid JSON.'); }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return this.reject(ws, 'Expected a JSON object.');
     const frame = data as Record<string, unknown>;
+    if (frame.type === 'room:reaction') {
+      const result = await reply(() => {
+        identifier(frame.requestId);
+        if (!initial.user) return fail('auth_required', 401);
+        if (!initial.user.authenticated) return fail('login_required', 401);
+        if (initial.authExpiresAt <= Date.now()) return fail('auth_required', 401);
+        const now = Date.now();
+        if ((initial.reactionNextAt || 0) > now) return fail('rate_limited', 429);
+        const rate = consumeRate('reaction', initial.reactionEvents || [], now);
+        if (!rate.allowed) return fail('rate_limited', 429);
+        ws.serializeAttachment({ ...initial, reactionNextAt: now + 80, reactionEvents: rate.events });
+        const target = sequence(frame.target);
+        if (!target) return fail('invalid_sequence');
+        const value = this.ctx.storage.transactionSync(() => {
+          const row = this.ctx.storage.sql.exec<{ meta: string }>('SELECT meta FROM messages WHERE timestamp=?', target).toArray()[0];
+          if (!row) return fail('history_unavailable', 410);
+          if (JSON.parse(row.meta).recalled) return fail('message_recalled', 410);
+          return toggleReaction(this.ctx.storage.sql, target, initial.user!, frame.emoji);
+        });
+        this.broadcast({ type: 'room:reaction', target, reactions: value.reactions });
+        return { target, emoji: value.emoji, active: value.active, reactions: value.reactions };
+      });
+      ws.send(JSON.stringify({ type: 'room:reaction', requestId: frame.requestId, ...result.data }));
+      return;
+    }
     if (frame.type === 'room:revision') {
       const result = await reply(() => {
         identifier(frame.requestId);
@@ -279,6 +308,13 @@ export class ChatRoom extends DurableObject<ChatEnv> {
       return;
     }
     if (initial.busy) return this.reject(ws, 'Please wait for the previous action.');
+    // Any frame with an unrecognized `type` (typo, stale client, or a type meant for a sibling
+    // handler such as the managed room's 'reaction') must not silently fall through to the plain
+    // chat-message validation below: that produced a confusing, context-free "message must be a
+    // string" error for an action that was never actually about sending a chat message.
+    if (typeof frame.type === 'string' && frame.type !== 'auth') {
+      return this.reject(ws, 'Unsupported frame type.', 'invalid_frame');
+    }
     if (initial.user && frame.type !== 'auth' && (typeof frame.message !== 'string' || frame.message.length > 256)) {
       return this.reject(ws, 'Message must be a string of at most 256 characters.');
     }
@@ -363,6 +399,7 @@ export class ChatRoom extends DurableObject<ChatEnv> {
           return;
         }
         if (frame.revisions === true) ws.send(JSON.stringify(this.revisions.sync(user.authenticated)));
+        let guestHistoryStart = 0;
         if (user.authenticated && frame.history === true) {
           const after = Number.isSafeInteger(frame.after) && Number(frame.after) >= 0 ? Number(frame.after) : undefined;
           ws.send(JSON.stringify({ type: 'room:history', initial: true, direction: after === undefined ? 'latest' : 'after',
@@ -371,8 +408,19 @@ export class ChatRoom extends DurableObject<ChatEnv> {
           const history = this.ctx.storage.sql.exec<StoredMessage>(
             'SELECT name, message, timestamp, profile, meta FROM messages ORDER BY id DESC LIMIT ?', HISTORY_LIMIT,
           ).toArray().reverse();
-          if (!user.authenticated) ws.serializeAttachment({ ...ws.deserializeAttachment(), guestHistoryStart: history[0]?.timestamp || 0 });
-          for (const entry of history) ws.send(JSON.stringify({ name: entry.name, message: entry.message, timestamp: entry.timestamp, user: { isMobile: false, ...JSON.parse(entry.profile) }, ...JSON.parse(entry.meta) }));
+          guestHistoryStart = history[0]?.timestamp || 0;
+          if (!user.authenticated) ws.serializeAttachment({ ...ws.deserializeAttachment(), guestHistoryStart });
+          const reactionMap = reactionsByTargets(this.ctx.storage.sql, history.map(entry => entry.timestamp));
+          for (const entry of history) {
+            const list = reactionMap.get(entry.timestamp);
+            ws.send(JSON.stringify({ name: entry.name, message: entry.message, timestamp: entry.timestamp, user: { isMobile: false, ...JSON.parse(entry.profile) }, ...JSON.parse(entry.meta), ...(list ? { reactions: list } : {}) }));
+          }
+        }
+        if (frame.reactions === true) {
+          const oldest = user.authenticated
+            ? (this.ctx.storage.sql.exec<{ timestamp: number | null }>('SELECT MIN(timestamp) AS timestamp FROM messages').one().timestamp || 0)
+            : guestHistoryStart;
+          ws.send(JSON.stringify({ type: 'room:reactions', snapshot: true, oldest, reactions: oldest ? reactionsSnapshot(this.ctx.storage.sql, oldest) : {} }));
         }
         const seen = new Set<string>();
         for (const other of this.ctx.getWebSockets()) {
@@ -598,11 +646,12 @@ export class ChatRoom extends DurableObject<ChatEnv> {
       try { ws.send(text); } catch { this.removeSession(ws); }
     }
   }
-  private broadcast(data: ChatMessage | Presence | { type: 'room:changes'; changes: { timestamp: number; recalled?: boolean }[] }): void {
+  private broadcast(data: ChatMessage | Presence | { type: 'room:changes'; changes: { timestamp: number; recalled?: boolean }[] } | { type: 'room:reaction'; target: number; reactions: ReactionGroup[] }): void {
     const text = JSON.stringify(data);
     for (const ws of this.ctx.getWebSockets()) {
       const session = ws.deserializeAttachment() as Session;
       if (!session.user || session.closed) continue;
+      if (!session.user.authenticated && 'type' in data && data.type === 'room:reaction' && data.target < (session.guestHistoryStart ?? Infinity)) continue;
       if (!session.user.authenticated && 'changes' in data && data.changes.some(row => row.timestamp < (session.guestHistoryStart ?? Infinity))) {
         const changes = data.changes.map(row => row.timestamp >= (session.guestHistoryStart ?? Infinity) ? row :
           { timestamp: row.timestamp, recalled: !!row.recalled, unverified: !row.recalled });

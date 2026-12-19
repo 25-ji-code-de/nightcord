@@ -24,6 +24,7 @@
     "js/services/attachment-message.js",
     "js/ui/message-view.js",
     "js/ui/message-actions.js",
+    "js/ui/message-reactions.js",
     "js/ui/replies.js",
     "js/ui/notifications.js",
     "js/ui/mentions.js",

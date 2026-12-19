@@ -219,6 +219,7 @@ class ChatMessageView {
     if (msg.user !== '系统' && msg.timestamp && !msg.delivery && !msg.isStreaming && !msg.localNakoMessageId) {
       if (!msg.recalled && !msg.unverified) msgDiv.appendChild(this.ui.createReplyButton(msg));
       this.ui.messageActions?.decorate(msg, msgDiv, contentDiv);
+      this.ui.messageReactions?.decorate(msg, msgDiv, contentDiv);
     }
 
     return msgDiv;

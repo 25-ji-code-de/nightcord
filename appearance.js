@@ -78,8 +78,11 @@
       delete root.dataset.iosKeyboard;
       return;
     }
-    if (windowResizePending && !keyboardOpen && !viewport?.offsetTop) {
-      restingHeight = height;
+    if (windowResizePending && !keyboardOpen) {
+      // A resize while the visual viewport is panned/rubber-banded still changes
+      // the layout viewport. Use its stable height rather than either the stale
+      // previous sample or the temporarily shortened visual viewport.
+      restingHeight = viewport?.offsetTop ? window.innerHeight : height;
       windowResizePending = false;
     } else if (keyboardJustClosed && viewport && !viewport.offsetTop) restingHeight = height;
     else if (!keyboardOpen && !viewport?.offsetTop && !(editing && window.innerHeight > height)) restingHeight = height;

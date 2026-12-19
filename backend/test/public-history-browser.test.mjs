@@ -383,6 +383,17 @@ test('reactions default ㊗️ and distorted_face in frequent emojis, let recent
   assert.match(await details.locator('.reaction-details-list').innerText(), /Shared name/);
   await details.getByRole('button', { name: '关闭' }).click();
 
+  // On mobile viewports, the More menu with quick reactions must remain a full-width bottom sheet
+  await page.setViewportSize({ width: 375, height: 812 });
+  await row.locator('.revision-more').click({ force: true });
+  const mobileMenu = page.locator('dialog.revision-menu[open]');
+  await mobileMenu.waitFor();
+  const mobileBox = await mobileMenu.boundingBox();
+  assert.ok(mobileBox && Math.abs(mobileBox.width - 375) <= 1 && Math.abs(mobileBox.x) <= 1 && Math.abs(mobileBox.y + mobileBox.height - 812) <= 1,
+    `expected full-width mobile bottom sheet, got ${JSON.stringify(mobileBox)}`);
+  await mobileMenu.getByRole('button', { name: '关闭' }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   // Switch to another emoji from More menu quick bar -> replaces ㊗️ (max 1 per user per message)
   await row.hover();
   await row.locator('.revision-more').click();

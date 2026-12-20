@@ -1,14 +1,12 @@
-# 静态资源使用以下基础 CSP；HTML 的完整策略及上报由 functions/_middleware.js 设置，
-# 并为 Cloudflare JavaScript Detections 加上每个响应独立的 nonce。
+# 静态 CSP 与 functions/_middleware.js 保持一致，只有 HTML 响应会额外生成 nonce。
 # Web Analytics 来自 static.cloudflareinsights.com，自动注入模式向同源 /cdn-cgi/rum 上报。
 # Rocket Loader 的同源脚本和官方兼容域 ajax.cloudflare.com 均允许加载。
-# HTML 的图片、媒体、连接限制先上报；消息中允许用户引用外部媒体。
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(self), geolocation=()
-  Content-Security-Policy: script-src 'self' https://static.cloudflareinsights.com https://ajax.cloudflare.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://static.cloudflareinsights.com https://ajax.cloudflare.com; script-src-attr 'none'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https://chat.nightcord.de5.net wss://chat.nightcord.de5.net https://id.nightcord.de5.net https://api.nightcord.de5.net https://nako.nightcord.de5.net https://sticker.nightcord.de5.net https://storage.nightcord.de5.net https://upload.nightcord.de5.net https://r2.nightcord.de5.net; manifest-src 'self'; worker-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # 页面、代码与版本信息每次使用前重新验证，确保更新后切换到新后端。
 # 缓存规则按资源类型设置，避免 Pages 合并相互冲突的 Cache-Control。

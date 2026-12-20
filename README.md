@@ -183,26 +183,25 @@ app.init();
 
 HTML 经 Pages Functions 的 `functions/_middleware.js` 设置 CSP，每个响应生成随机
 nonce，让 Cloudflare JavaScript Detections 从响应头继承；业务启动代码放在 `boot.js`。
-内联脚本、内联事件处理器及动态求值被禁止，Web Analytics 和 Rocket Loader 的脚本域名
-显式放行。图片、媒体和网络连接的完整来源策略仍为 Report-Only，避免阻断消息中的外部媒体。
+`_headers` 中的静态策略与 HTML 策略保持一致，省略动态 nonce。两者都直接强制执行，
+以 `default-src 'none'` 为默认规则，不发送 CSP 违规报告。
+
+- 脚本仅允许同源、Cloudflare Web Analytics 和 Rocket Loader 指定域名，以及携带本次响应 nonce 的脚本。
+  禁止内联事件处理器和动态求值。样式表仅限同源，保留界面所需的 `style` 属性。
+- 允许 HTTPS 外部图片和音频、`blob:` 本地预览及 `data:` 图片。原图来自连接白名单以外的图床时，
+  下载按钮会打开新标签页供用户保存。
+- `connect-src` 仅允许同源、指定业务接口和聊天服务器的 WSS 连接。自部署更换后端时，
+  请同步更新 `functions/_middleware.js` 和 `_headers` 中的 HTTPS 与 WSS 来源。
 
 Pages 构建命令为 `node scripts/build-pages.mjs`、输出目录为 `dist`，并需要一并部署
 仓库根目录的 `functions/`。`_routes.json` 让脚本、样式、图标等静态资源直接交给 Pages。
 本地连同 CSP 验证请运行 `npx wrangler@latest pages dev dist --compatibility-date=2026-11-05`；
 普通静态服务器不会运行 Functions，也不会应用 `_headers`。
 
-违规经 `report-to`（及旧浏览器的 `report-uri`）送到 `/csp-report`。接收器清洗报告后，
-通过 `CSP_STORAGE` Service binding 调用 storage Worker 的 `/internal/csp-reports`，
-写入 storage 管理的私有 R2 桶 `nightcord-csp-reports`，路径为
-`CSPReports/nightcord/YYYY-MM-DD/<uuid>.json`（UTC 日期）。
-Pages 的生产和预览环境都需要绑定 `CSP_STORAGE → storage`，并设置与 storage 相同的
-`CSP_REPORT_TOKEN` secret。只有存储成功才返回 204；配置缺失或写入失败返回 503，
-不会把丢失的数据伪装成接收成功。
+新版部署后，Pages 生产和预览环境不再需要 `CSP_STORAGE`
+绑定和 `CSP_REPORT_TOKEN`。历史报告仍保存在私有 R2 桶 `nightcord-csp-reports` 的
+`CSPReports/nightcord/YYYY-MM-DD/` 目录下，按 UTC 日期归档。
 
-接收器限制请求大小和批量数量，不记录 URL 查询参数、片段、URL 内凭据、脚本样本、
-nonce、Cookie 或 IP。日志桶不开放公共 URL，与上传媒体分开。可在 Cloudflare R2 控制台
-按日期查看，也可用 storage-worker 仓库的 `scripts/export-csp-reports.mjs` 带内部密钥
-导出并按违规规则/资源汇总。此前只输出 Pages 实时日志，未保存的旧报告无法补回。
 上线后还应核对 Cloudflare 处理后的 HTML：检测脚本的 nonce 要与响应头一致，
 统计脚本应能加载并向本站 `/cdn-cgi/rum` 发出请求，不能只检查仓库内的 HTML。
 
